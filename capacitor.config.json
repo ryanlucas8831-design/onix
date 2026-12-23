@@ -1,0 +1,8 @@
+{
+  "appId": "br.com.onixapp.controle",
+  "appName": "Ônix",
+  "webDir": "www",
+  "server": { "androidScheme": "https" },
+  "android": { "backgroundColor": "#0C0C0E", "allowMixedContent": false },
+  "plugins": { "SystemBars": { "style": "DARK" }, "LocalNotifications": { "smallIcon": "ic_stat_onix", "iconColor": "#5CC791" } }
+}

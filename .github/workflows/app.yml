@@ -1,0 +1,76 @@
+# A cada mudança: publica o site do app e monta o APK do Android.
+name: Ônix
+on:
+  push: { branches: [main] }
+  workflow_dispatch: {}
+permissions: { contents: write }
+concurrency: { group: onix, cancel-in-progress: false }
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Conferir as contas
+        run: node fonte/teste-contas.js
+      - name: Publicar o site
+        run: |
+          cd www && touch .nojekyll && git init -q -b gh-pages
+          git config user.name "github-actions" && git config user.email "actions@github.com"
+          git add -A && git commit -qm "site ${{ github.sha }}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" gh-pages
+  apk:
+    runs-on: ubuntu-latest
+    needs: site
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '21' }
+      - name: Instalar as peças
+        run: npm ci --no-audit --no-fund && npx cap sync android
+      - name: Preparar a assinatura
+        id: chave
+        env: { ONIX_CHAVE: '${{ secrets.ONIX_CHAVE }}' }
+        run: |
+          set -euo pipefail
+          if [ -z "$ONIX_CHAVE" ]; then echo "tem=nao" >> "$GITHUB_OUTPUT"; echo "::warning::Falta o segredo ONIX_CHAVE. O APK foi só testado, não publicado."; exit 0; fi
+          if [ ${#ONIX_CHAVE} -lt 20 ]; then echo "::error::A ONIX_CHAVE precisa de pelo menos 20 caracteres."; exit 1; fi
+          J="$RUNNER_TEMP/onix.jks"
+          if [ -f assinatura/onix.jks.enc ]; then
+            openssl enc -d -aes-256-cbc -pbkdf2 -iter 600000 -in assinatura/onix.jks.enc -out "$J" -pass env:ONIX_CHAVE
+          else
+            keytool -genkeypair -keystore "$J" -storetype PKCS12 -alias onix -keyalg RSA -keysize 3072 -validity 12000 -dname "CN=Onix" -storepass:env ONIX_CHAVE -keypass:env ONIX_CHAVE
+            mkdir -p assinatura
+            openssl enc -aes-256-cbc -pbkdf2 -iter 600000 -salt -in "$J" -out assinatura/onix.jks.enc -pass env:ONIX_CHAVE
+            git config user.name "github-actions"; git config user.email "actions@github.com"
+            git add assinatura/onix.jks.enc && git commit -qm "Assinatura do app, criptografada" && git push -q origin HEAD:main
+          fi
+          echo "tem=sim" >> "$GITHUB_OUTPUT"; echo "ONIX_JKS=$J" >> "$GITHUB_ENV"
+      - name: Montar o APK
+        working-directory: android
+        env: { ONIX_CHAVE: '${{ secrets.ONIX_CHAVE }}' }
+        run: |
+          set -o pipefail
+          chmod +x gradlew
+          ./gradlew assembleRelease --no-daemon --stacktrace 2>&1 | tee ../build.log
+          ls app/build/outputs/apk/release
+          cp app/build/outputs/apk/release/app-release.apk ../Onix.apk || true
+      - name: Publicar para baixar no celular
+        if: steps.chave.outputs.tem == 'sim'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v2.0.${{ github.run_number }}
+          name: Ônix 2.0.${{ github.run_number }}
+          body: "No celular Android: baixe o Onix.apk e toque nele para instalar. A versão nova instala por cima da antiga e mantém os dados."
+          files: Onix.apk
+          make_latest: true
+      - name: Guardar o resultado
+        if: always()
+        run: |
+          echo "${{ job.status }} run ${{ github.run_number }} assinado=${{ steps.chave.outputs.tem }} $(date -u +%FT%TZ)" > status.txt
+          tail -c 60000 build.log > build-tail.log 2>/dev/null || true
+          git config user.name "github-actions"; git config user.email "actions@github.com"
+          git checkout -q --orphan build-status && git rm -rfq --cached .
+          git add -f status.txt; git add -f build-tail.log 2>/dev/null || true
+          git commit -qm "montagem ${{ github.run_number }}: ${{ job.status }}" && git push -qf origin build-status

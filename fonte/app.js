@@ -1,0 +1,537 @@
+{
+const N = Nucleo, { pct, hoje, dataBR } = N;
+const local = { le: k => { try { return localStorage.getItem(k); } catch { return null; } }, poe: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
+let oculto = local.le('onix-oculto') === '1', pintando = false; // valores só são escondidos nas telas, nunca em recibo, PDF ou planilha
+const real = c => oculto && pintando ? 'R$ ••••' : N.real(c), tapa = t => oculto ? String(t).replace(/-?R\$\s?[\d.,]*\d/g, 'R$ ••••') : t;
+const poeTema = t => { t ? document.documentElement.dataset.tema = t : delete document.documentElement.dataset.tema; }; poeTema(local.le('onix-tema'));
+const $ = s => document.querySelector(s), esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const novoId = () => (crypto.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2)).replace(/-/g, '').slice(0, 20);
+const main = $('#main'), dlg = $('#dlg');
+
+// ---------- dados ----------
+let col = null, assets = null, downloads = null, sample = null, textoIA = '', pensando = false, papo = [], perg = '', demo = true, motivo = '';
+let real_ = new Map(), falso = new Map(), config = {};
+const base = () => demo ? falso : real_;
+const lista = k => [...base().values()].filter(d => d.k === k);
+const clientes = () => lista('cliente').sort((a, b) => a.nome.localeCompare(b.nome, 'pt-BR'));
+const emps = () => lista('emprestimo'), caixa = () => lista('caixa');
+const pega = id => base().get(id);
+const nomeDe = e => pega(e.cliente)?.nome || 'Cliente removido';
+
+async function grava(id, d) {
+  d = JSON.parse(JSON.stringify(d));
+  if (demo) { falso.set(id, { ...d, id }); return desenha(); }
+  delete d.id; await col.doc(id).set(d); real_.set(id, { ...d, id }); desenha();
+}
+let fila = Promise.resolve();
+function reg(x) { // histórico: um documento por mês
+  fila = fila.then(async () => { const id = 'log-' + hoje().slice(0, 7), d = new Date(), t = hoje() + ' ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); await grava(id, { k: 'log', itens: [...(pega(id)?.itens || []), { t, x: String(x).slice(0, 300) }].slice(-500) }); }).catch(() => {});
+}
+async function apaga(id) { if (demo) { falso.delete(id); return desenha(); } await col.doc(id).delete(); real_.delete(id); desenha(); }
+const erroTxt = e => ({ quota_exceeded: 'O espaço do app encheu. Apague algo antigo e tente de novo.', resource_exhausted: 'Muitas ações seguidas. Espere alguns segundos.', revoked: 'O app perdeu o acesso aos dados. Recarregue a página.' })[e?.code] || 'Não deu para salvar. Confira a internet e tente de novo.';
+
+function exemplos() {
+  falso = new Map(); const h = hoje(), M = n => N.somaMeses(h, n), D = n => N.somaDias(h, n);
+  const put = (id, d) => falso.set(id, { ...d, id });
+  put('c1', { k: 'cliente', nome: 'Marina Alves', contato: '(11) 5555-0101', obs: 'Paga sempre antes do vencimento.' });
+  put('c2', { k: 'cliente', nome: 'Rogério Pires', contato: '(11) 5555-0102', obs: 'Demora para pagar. Combinar por escrito.', limite: 200000 });
+  put('c3', { k: 'cliente', nome: 'Dona Célia', contato: '(11) 5555-0103', obs: '' });
+  put('c4', { k: 'cliente', nome: 'Téo Martins', contato: '(11) 5555-0104', obs: 'Prefere pagar por Pix.' });
+  put('x1', { k: 'caixa', tipo: 'entrada', valor: 800000, data: M(-4), desc: 'Dinheiro inicial' });
+  put('x2', { k: 'caixa', tipo: 'saida', valor: 35000, data: D(-12), desc: 'Retirada pessoal' });
+  const emp = (id, cliente, valor, taxa, n, data, primeiro, pagos) => {
+    const o = { valor, taxa, modo: 'total', n, freq: 'mensal', data, primeiro }, c = N.calcular(o);
+    put(id, { k: 'emprestimo', cliente, ...o, juros: c.juros, parcelas: c.parcelas, obs: '', anexos: [], pagamentos: pagos.map(([v, dt], i) => ({ id: id + 'p' + i, valor: v ?? c.parcelas[i].valor, data: dt, forma: 'Pix', anexos: [] })) });
+  };
+  emp('e1', 'c1', 210000, 0, 6, M(-3), M(-2), [[null, M(-2)], [null, M(-1)]]);
+  emp('e2', 'c2', 150000, 0, 5, N.somaDias(M(-2), -9), N.somaDias(M(-1), -9), [[20000, D(-20)]]);
+  emp('e3', 'c3', 60000, 0, 3, N.somaDias(M(-1), 4), D(4), []);
+  emp('e4', 'c4', 90000, 0, 2, M(-3), M(-2), [[null, N.somaDias(M(-2), 6)], [null, N.somaDias(M(-1), 9)]]);
+}
+
+// ---------- telas ----------
+const MES = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+const av = n => { const p = String(n).trim().split(/\s+/), l = x => [...(x || '')].find(c => /[\p{L}\d]/u.test(c)) || ''; return `<span class="av" aria-hidden="true">${esc((l(p[0]) + (p.length > 1 ? l(p.at(-1)) : '')).toUpperCase() || '?')}</span>`; };
+const dia = (d, mau) => `<span class="av dia ${mau ? 'ruim' : ''}" aria-hidden="true"><b>${d.slice(8)}</b>${MES[d.slice(5, 7) - 1]}</span>`;
+let tela = 'inicio', alvo = null, busca = '', filtro = 'todos', sim = null;
+const ic = { inicio: 'M3 11l9-7 9 7v9H3zM9 20v-6h6v6', clientes: 'M9 11a4 4 0 100-8 4 4 0 000 8zM2 21c0-4 3-6 7-6s7 2 7 6M16 4a4 4 0 010 7M18 15c3 .7 4 3 4 6', novo: 'M12 5v14M5 12h14', vencimentos: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4', emprestimos: 'M3 7h18v11H3zM12 15a2.5 2.5 0 100-5 2.5 2.5 0 000 5M6 12.5h.01M18 12.5h.01', caixa: 'M4 7h16v13H4zM4 7l3-3h10l3 3M9 12h6', simulador: 'M5 3h14v18H5zM8 7h8M8 12h.01M12 12h.01M16 12h.01M8 16h.01M12 16h.01M16 16h.01', ajustes: 'M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4', relatorio: 'M6 3h9l4 4v14H6zM9 12h7M9 16h7M9 8h3', notas: 'M5 3h14v18H5zM9 8h6M9 12h6M9 16h3', historico: 'M4 12a8 8 0 108-8 8 8 0 00-7 4M4 4v4h4M12 8v5l3 2', mais: 'M5 12h.01M12 12h.01M19 12h.01' };
+const menu = [['inicio', 'Início'], ['clientes', 'Clientes'], ['novo', 'Lançar', 'novo'], ['vencimentos', 'Vencimentos'], ['emprestimos', 'Empréstimos', 'so'], ['relatorio', 'Relatório', 'so'], ['caixa', 'Caixa', 'so'], ['simulador', 'Simulador', 'so'], ['notas', 'Anotações', 'so'], ['historico', 'Alterações', 'so'], ['ajustes', 'Ajustes', 'so'], ['mais', 'Mais', 'mais']];
+$('#nav').innerHTML = '<span id="ind" aria-hidden="true"></span>' + menu.map(([k, t, c]) => `<button class="${c || ''}" data-a="${k === 'novo' || k === 'mais' ? k : 'ir'}" data-v="${k}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ic[k]}"/></svg>${t}</button>`).join('');
+
+// Número com DDD vira link do WhatsApp. Com "+" na frente, vale o código do país digitado.
+function zap(t) { t = String(t || '').trim(); if (/[a-z@]/i.test(t)) return ''; let d = t.replace(/\D/g, ''); if (t.startsWith('+')) return d.length >= 8 && d.length <= 15 ? d : ''; d = d.replace(/^0+/, ''); return d.length === 10 || d.length === 11 ? '55' + d : (d.length === 12 || d.length === 13) && d.startsWith('55') ? d : ''; }
+const balao = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1.300-4A8 8 0 118.500 19zM9 10.500h6M9 13.500h4"/></svg>';
+const btZap = (c, txt) => { const z = zap(c?.contato); if (!z) return ''; const cl = txt ? 'btn wa' : 'wa ic', lb = `aria-label="Chamar ${esc(c.nome)} no WhatsApp"`; return demo ? `<button class="${cl}" data-a="zapDemo" ${lb}>${balao}${txt || ''}</button>` : `<a class="${cl}" href="https://wa.me/${z}" target="_blank" rel="noopener" ${lb}>${balao}${txt || ''}</a>`; };
+const quando = p => p.dias < 0 ? `atrasada há ${-p.dias} ${p.dias === -1 ? 'dia' : 'dias'}` : p.dias === 0 ? 'vence hoje' : p.dias === 1 ? 'vence amanhã' : `vence em ${p.dias} dias`;
+const ETQ = { emdia: ['Paga em dia', 'ok'], costuma: ['Costuma atrasar', 'am'], atraso: ['Em atraso', 'mau'], nova: ['Sem histórico', ''] };
+const etq = es => { const [t, c] = ETQ[N.etiqueta(es)]; return `<em class="etq ${c}">${t}</em>`; };
+const liParc = ({ e, p }) => `<div class="li"><button class="in" data-a="emp" data-v="${esc(e.id)}">${dia(p.venc, p.dias < 0)}<span><b>${esc(nomeDe(e))}</b><small class="${p.dias < 0 ? 'mau' : ''}">Parcela ${p.i + 1} de ${e.parcelas.length}, ${quando(p)}</small></span><span class="d"><b>${real(p.falta)}</b></span></button>${btZap(pega(e.cliente))}</div>`;
+const abertas = () => emps().flatMap(e => N.situacao(e).parcelas.filter(p => p.falta > 0).map(p => ({ e, p }))).sort((a, b) => a.p.dias - b.p.dias);
+const liEmp = (e, comNome = true) => { const s = N.situacao(e); return `<button class="li" data-a="emp" data-v="${esc(e.id)}">${comNome ? av(nomeDe(e)) : ''}<span><b>${comNome ? esc(nomeDe(e)) : real(e.valor) + ' em ' + dataBR(e.data)}</b><small class="${s.estado === 'atrasado' ? 'mau' : s.estado === 'quitado' ? 'ok' : ''}">${comNome ? real(e.valor) + ', ' : ''}${s.estado === 'atrasado' ? 'em atraso' : s.estado}</small><i class="fio"><i style="width:${s.total ? (s.total - s.resta) / s.total * 100 : 0}%"></i></i></span><span class="d"><b>${real(s.resta)}</b><small>${s.resta ? 'falta receber' : 'recebido ' + real(s.pago)}</small></span></button>`; };
+const fichaCli = c => { const es = emps().filter(e => e.cliente === c.id), ss = es.map(e => N.situacao(e)); return { es, deve: ss.reduce((a, s) => a + s.resta, 0), pago: ss.reduce((a, s) => a + s.pago, 0), atraso: ss.reduce((a, s) => a + s.atraso, 0) }; };
+const usado = (id, menos) => emps().filter(e => e.cliente === id && e.id !== menos).reduce((a, e) => a + N.situacao(e).principal, 0);
+const semAcento = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+const filtros = (extra) => `<input id="busca" type="search" placeholder="Buscar por nome ou contato" aria-label="Buscar" value="${esc(busca)}"><div class="chips">${[['todos', 'Todos'], ['em dia', 'Em dia'], ['atrasado', 'Atrasados'], ['quitado', extra]].map(([k, t]) => `<button class="chip" data-a="filtro" data-v="${k}" aria-pressed="${filtro === k}">${t}</button>`).join('')}</div><div id="lista"></div>`;
+
+function pintaLista() { pintando = true; try { pintaLista_(); } finally { pintando = false; } }
+function pintaLista_() {
+  const el = $('#lista'); if (!el) return; const q = semAcento(busca);
+  let h = '';
+  if (tela === 'clientes') {
+    const cs = clientes().filter(c => semAcento(c.nome + ' ' + c.contato).includes(q)).map(c => ({ c, f: fichaCli(c) })).filter(({ f }) => filtro === 'todos' || filtro === (f.atraso ? 'atrasado' : f.deve ? 'em dia' : 'quitado'));
+    h = cs.map(({ c, f }) => `<div class="li"><button class="in" data-a="cli" data-v="${esc(c.id)}">${av(c.nome)}<span><b>${esc(c.nome)}</b> ${etq(f.es)}<small>${esc(c.contato || 'Sem contato')}</small></span><span class="d"><b>${real(f.deve)}</b><small class="${f.atraso ? 'mau' : f.deve ? '' : 'ok'}">${f.atraso ? real(f.atraso) + ' em atraso' : f.deve ? 'em dia' : 'não deve nada'}</small></span></button>${btZap(c)}</div>`).join('');
+  } else {
+    h = emps().filter(e => { const c = pega(e.cliente); return semAcento(nomeDe(e) + ' ' + (c?.contato || '')).includes(q) && (filtro === 'todos' || N.situacao(e).estado === filtro); }).sort((a, b) => b.data.localeCompare(a.data)).map(e => liEmp(e)).join('');
+  }
+  const nada = tela === 'clientes' ? !clientes().length : !emps().length;
+  el.innerHTML = h || `<div class="vazio">${nada ? (tela === 'clientes' ? 'Nenhum cliente ainda. Cadastre a primeira pessoa para poder lançar um empréstimo.' : 'Nenhum empréstimo ainda.') : 'Nada encontrado com essa busca e esse filtro.'}${nada ? `<button class="btn" data-a="${tela === 'clientes' ? 'novoCli' : 'novoEmp'}">${tela === 'clientes' ? 'Cadastrar cliente' : 'Lançar empréstimo'}</button>` : ''}</div>`;
+}
+
+const telas = {
+  inicio() {
+    const r = N.resumo(emps(), caixa()), ab = abertas(), at = ab.filter(x => x.p.dias <= 7);
+    const emDia = r.emprestado - r.principalAtraso, faixa = [['#f4f3ef', 'Em caixa', r.caixa], ['#4fae7c', 'Emprestado, em dia', emDia], ['#e2675a', 'Emprestado, em atraso', r.principalAtraso]];
+    const anel = (k, f, l) => `<path d="M${440 - k * 27} -20C${392 - k * 24} 60 ${500 - k * 31} 118 ${424 - k * 25} 190S${470 - k * 22} 270 ${452 - k * 20} 330H700V-20Z" fill="${f}" stroke="#f4f3ef" stroke-opacity="${l}"/>`;
+    const veios = [[7, '#101013', .05], [6, '#141417', .1], [5.4, '#0e0e10', .34], [4.6, '#1b1b1f', .08], [3.5, '#121214', .16], [2.7, '#232328', .06], [2.2, '#0f0f11', .42], [1, '#1d1d21', .1], [0, '#29292f', .12], [-1.1, '#141416', .3], [-2, '#212126', .08], [-3.2, '#17171a', .2]].map(a => anel(...a)).join('');
+    return `<section class="pedra"><svg viewBox="0 0 640 300" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">${veios}</svg><p class="lb">Meu dinheiro, em caixa e emprestado</p><p class="gr" data-v="${r.total}">${real(r.total)}</p>
+    <div class="veio" aria-hidden="true">${faixa.filter(f => f[2] > 0).map(f => `<i style="flex:${f[2]};background:${f[0]}"></i>`).join('')}</div>
+    <div class="leg">${faixa.map(f => `<span><i style="background:${f[0]}"></i>${f[1]}<b>${real(f[2])}</b></span>`).join('')}</div></section>
+    <div class="atalhos">${[['pagar', '', 'M12 4v14M6 12l6 6 6-6M5 21h14', 'Recebi'], ['novoEmp', '', 'M12 20V6M6 12l6-6 6 6M5 3h14', 'Emprestar'], ['novoCli', '', 'M10 11a4 4 0 100-8 4 4 0 000 8zM3 21c0-4 3-6 7-6 1.500 0 3 .3 4 1M18 14v7M14.500 17.500h7', 'Cliente'], ['ir', 'relatorio', ic.relatorio, 'Relatório']].map(([a, v, d, t]) => `<button data-a="${a}" data-v="${v}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>${t}</button>`).join('')}</div>
+    <div class="nums q"><div><span class="soft sm">Total emprestado</span><b>${real(r.emprestado)}</b></div><div><span class="soft sm">A receber</span><b>${real(r.receber)}</b></div><div><span class="soft sm">Recebido no mês</span><b class="ok">${real(r.mes)}</b></div><div><span class="soft sm">Em atraso</span><b class="${r.atraso ? 'mau' : ''}">${real(r.atraso)}</b></div></div>
+    <h2 class="tit">${at.length ? 'Precisa da sua atenção' : 'Nada vencendo nos próximos 7 dias'}</h2>${at.slice(0, 6).map(liParc).join('')}${at.length > 6 ? '<button class="volta" data-a="ir" data-v="vencimentos">Ver todos os vencimentos</button>' : ''}
+    ${!emps().length ? `<div class="vazio">Comece colocando quanto você tem em caixa. Depois cadastre um cliente e lance o empréstimo.<button class="btn" data-a="novoCaixa">Colocar dinheiro no caixa</button></div>` : ''}${graficos()}`;
+  },
+  clientes: () => `<div class="cab row"><h1>Clientes</h1><button class="btn" data-a="novoCli">Novo cliente</button></div>${filtros('Sem dívida')}`,
+  emprestimos: () => `<div class="cab row"><h1>Empréstimos</h1><button class="btn" data-a="novoEmp">Novo empréstimo</button></div>${filtros('Quitados')}`,
+  cliente() {
+    const c = pega(alvo); if (!c) return telas.clientes(tela = 'clientes'); const f = fichaCli(c);
+    const hist = f.es.flatMap(e => [{ d: e.data, t: 'Pegou emprestado', v: e.valor, e }, ...(e.pagamentos || []).map(p => ({ d: p.data, t: 'Pagou', v: p.valor, e, ok: 1 }))]).sort((a, b) => b.d.localeCompare(a.d));
+    return `<button class="volta" data-a="ir" data-v="clientes">Voltar para clientes</button><div class="row topc">${av(c.nome)}<h1>${esc(c.nome)}<br>${etq(f.es)}</h1><button class="btn sec" data-a="editCli" data-v="${esc(c.id)}">Editar</button></div>
+    <div class="row"><p class="soft">${esc(c.contato || 'Sem contato')}</p>${btZap(c, 'Chamar no WhatsApp') || `<button class="btn sec" data-a="editCli" data-v="${esc(c.id)}">Colocar WhatsApp</button>`}</div>${c.obs ? `<p style="margin-top:6px;white-space:pre-wrap;overflow-wrap:anywhere">${esc(c.obs)}</p>` : ''}
+    <div class="nums q" style="margin-top:10px"><div><span class="soft sm">Quanto deve</span><b>${real(f.deve)}</b></div><div><span class="soft sm">Em atraso</span><b class="${f.atraso ? 'mau' : ''}">${real(f.atraso)}</b></div><div><span class="soft sm">Já pagou</span><b class="ok">${real(f.pago)}</b></div>${c.limite ? (u => `<div><span class="soft sm">Limite de ${real(c.limite)}</span><b class="${u > c.limite ? 'mau' : ''}">${u > c.limite ? 'passou ' + real(u - c.limite) : 'livre ' + real(c.limite - u)}</b></div>`)(usado(c.id)) : `<div><span class="soft sm">Empréstimos</span><b>${f.es.length}</b></div>`}</div>
+    ${(v => v.length ? `<h2 class="tit">Vencimentos</h2>${v.slice(0, 4).map(({ e, p }) => `<button class="li" data-a="emp" data-v="${esc(e.id)}">${dia(p.venc, p.dias < 0)}<span><b>Parcela ${p.i + 1} de ${e.parcelas.length}</b><small class="${p.dias < 0 ? 'mau' : ''}">${quando(p)}</small></span><b class="d">${real(p.falta)}</b></button>`).join('')}` : '')(abertas().filter(x => x.e.cliente === c.id))}
+    <div class="duas"><section><div class="row"><h2>Empréstimos</h2><button class="btn" data-a="novoEmp" data-c="${esc(c.id)}">Novo</button></div>${f.es.sort((a, b) => b.data.localeCompare(a.data)).map(e => liEmp(e, false)).join('') || '<p class="vazio">Nenhum empréstimo ainda.</p>'}</section>
+    <section><h2 style="line-height:44px">Histórico</h2>${hist.map(h => `<button class="li" data-a="emp" data-v="${esc(h.e.id)}"><span><b>${h.t}</b><small>${dataBR(h.d)}</small></span><b class="d ${h.ok ? 'ok' : ''}">${real(h.v)}</b></button>`).join('') || '<p class="vazio">Sem movimentações.</p>'}</section></div>
+    ${f.es.length ? '' : `<button class="btn per" data-a="delCli" data-v="${esc(c.id)}">Apagar cliente</button>`}`;
+  },
+  emprestimo() {
+    const e = pega(alvo); if (!e) return telas.emprestimos(tela = 'emprestimos'); const s = N.situacao(e);
+    const tag = { paga: ['ok', 'paga'], atrasada: ['mau'], hoje: [''], parcial: [''], aberta: [''] };
+    return `<button class="volta" data-a="ir" data-v="emprestimos">Voltar para empréstimos</button><div class="row topc">${av(nomeDe(e))}<h1>${esc(nomeDe(e))}</h1><button class="btn sec" data-a="cli" data-v="${esc(e.cliente)}">Ver cliente</button></div>
+    <div class="placa"><p class="vg">${real(s.resta)}</p><p class="${s.estado === 'atrasado' ? 'mau' : s.estado === 'quitado' ? 'ok' : ''}">${s.estado === 'quitado' ? 'Quitado' : 'para quitar' + (s.atraso ? ', ' + real(s.atraso) + ' em atraso' : ', em dia')}</p>
+    <div class="prog"><i style="width:${s.total ? (s.total - s.resta) / s.total * 100 : 0}%"></i></div><p class="sm">${real(s.pago)} recebidos de ${real(s.total)}${s.desconto ? ', com desconto de ' + real(s.desconto) : ''}</p></div>
+    ${s.resta ? `<div class="chips"><button class="btn" data-a="pagar" data-e="${esc(e.id)}">Registrar pagamento</button><button class="btn sec" data-a="quitar" data-v="${esc(e.id)}">Quitar hoje</button></div>` : ''}
+    <div class="nums q"><div><span class="soft sm">Emprestado em ${dataBR(e.data)}</span><b>${real(e.valor)}</b></div><div><span class="soft sm">Parcelas</span><b>${s.parcelas.filter(p => !p.falta).length} de ${s.parcelas.length} pagas</b></div>${e.juros ? `<div><span class="soft sm">Juros</span><b>${real(e.juros)}</b></div>` : ''}</div>
+    <div class="duas"><section><h2>Parcelas</h2>${s.parcelas.map(p => `<div class="li"><span><b>${p.i + 1}ª, ${dataBR(p.venc)}</b><small class="${tag[p.estado][0]}">${tag[p.estado][1] || quando(p)}${p.pago && p.falta ? ', faltam ' + real(p.falta) : ''}</small></span><b class="d">${real(p.valor)}</b></div>`).join('')}</section>
+    <section><h2>Pagamentos</h2>${[...(e.pagamentos || [])].sort((a, b) => b.data.localeCompare(a.data)).map(p => `<button class="li" data-a="verPg" data-e="${esc(e.id)}" data-v="${esc(p.id)}"><span><b class="ok">${real(p.valor)}</b><small>${dataBR(p.data)}, ${esc(p.forma)}${p.anexos?.length ? `, ${p.anexos.length} anexo${p.anexos.length > 1 ? 's' : ''}` : ''}</small></span><small class="d">Abrir recibo</small></button>`).join('') || '<p class="vazio">Nenhum pagamento ainda.</p>'}</section></div>
+    <section class="sec"><h2>Conversas e comprovantes</h2>${anexosHtml(e.anexos, e.id, '')}</section>
+    ${e.obs ? `<section class="sec"><h2>Observações</h2><p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(e.obs)}</p></section>` : ''}
+    <div class="chips sec">${e.pagamentos?.length ? '' : `<button class="btn sec" data-a="editEmp" data-v="${esc(e.id)}">Editar</button>`}<button class="btn per" data-a="delEmp" data-v="${esc(e.id)}">Apagar empréstimo</button></div>`;
+  },
+  vencimentos() {
+    const ab = abertas(), g = [['Atrasados', x => x.p.dias < 0, 'Ninguém em atraso.'], ['Hoje', x => x.p.dias === 0, 'Nada vence hoje.'], ['Próximos 7 dias', x => x.p.dias > 0 && x.p.dias <= 7, 'Nada nos próximos 7 dias.'], ['Mais para frente', x => x.p.dias > 7, 'Nada agendado.']];
+    return `<div class="cab"><h1>Vencimentos</h1></div>${g.map(([t, f, v], i) => { const l = ab.filter(f); return `<section class="${i ? 'sec' : ''}"><div class="row"><h2>${t}</h2><b class="${i === 0 && l.length ? 'mau' : ''}">${l.length ? real(l.reduce((s, x) => s + x.p.falta, 0)) : ''}</b></div>${l.map(liParc).join('') || `<p class="soft">${v}</p>`}</section>`; }).join('')}`;
+  },
+  caixa() {
+    const r = N.resumo(emps(), caixa());
+    const mv = [...caixa().map(c => ({ d: c.data, t: c.desc || (c.tipo === 'entrada' ? 'Entrada' : 'Retirada'), v: c.tipo === 'entrada' ? c.valor : -c.valor, a: 'verCaixa', id: c.id })), ...emps().flatMap(e => [{ d: e.data, t: 'Empréstimo para ' + nomeDe(e), v: -e.valor, a: 'emp', id: e.id }, ...(e.pagamentos || []).map(p => ({ d: p.data, t: 'Pagamento de ' + nomeDe(e), v: p.valor, a: 'emp', id: e.id }))])].sort((a, b) => b.d.localeCompare(a.d));
+    return `<div class="cab row"><h1>Caixa</h1><button class="btn" data-a="novoCaixa">Entrada ou retirada</button></div><div class="placa" style="margin-bottom:18px"><p>Disponível agora</p><p class="vg ${r.caixa < 0 ? 'mau' : ''}">${real(r.caixa)}</p></div>
+    ${mv.slice(0, 200).map(m => `<button class="li" data-a="${m.a}" data-v="${esc(m.id)}"><span><b>${esc(m.t)}</b><small>${dataBR(m.d)}</small></span><b class="d ${m.v > 0 ? 'ok' : ''}">${m.v > 0 ? '+' : ''}${real(m.v)}</b></button>`).join('') || '<p class="vazio">Nenhuma movimentação. Comece registrando quanto dinheiro você tem hoje.</p>'}`;
+  },
+  relatorio() {
+    const r = N.resumo(emps(), caixa()), cs = clientes().map(c => ({ c, f: fichaCli(c) })).filter(x => x.f.es.length).sort((a, b) => b.f.deve - a.f.deve);
+    return `<div class="cab row"><h1>Relatório</h1>${downloads ? '<button class="btn" data-a="relPdf">Baixar em PDF</button>' : ''}</div>${downloads ? '<div class="chips"><button class="btn sec" data-a="relXls">Baixar planilha em Excel</button></div>' : ''}<p class="soft">Tudo resumido, com a posição de ${dataBR(hoje())}.${downloads ? '' : ' O PDF só baixa com o app aberto no Claude.'}</p>
+    <div class="nums q"><div><span class="soft sm">Meu dinheiro</span><b>${real(r.total)}</b></div><div><span class="soft sm">Em caixa</span><b>${real(r.caixa)}</b></div><div><span class="soft sm">Total emprestado</span><b>${real(r.emprestado)}</b></div><div><span class="soft sm">A receber</span><b>${real(r.receber)}</b></div><div><span class="soft sm">Recebido no mês</span><b class="ok">${real(r.mes)}</b></div><div><span class="soft sm">Em atraso</span><b class="${r.atraso ? 'mau' : ''}">${real(r.atraso)}</b></div></div>
+    ${sample ? `<section><h2>Resumo da inteligência artificial</h2><div class="res" style="margin-top:10px"><p id="ia" style="white-space:pre-wrap">${esc(tapa(textoIA)) || 'A IA lê os números e explica em poucas frases como está o seu dinheiro. Ela recebe códigos no lugar dos nomes, e os contatos não são enviados.'}</p></div><button class="btn sec" data-a="ia" ${pensando ? 'disabled' : ''}>${pensando ? 'Escrevendo…' : textoIA ? 'Fazer de novo' : 'Resumir com IA'}</button>${textoIA ? '<p class="soft sm" style="margin-top:8px">A IA pode errar. Confira com os números acima. O texto entra no PDF.</p>' : ''}</section>
+    <section class="sec"><h2>Pergunte à IA</h2><p class="soft">Fale do seu jeito, sobre o seu dinheiro ou outro assunto. Ela só responde, não muda nada no app.</p><div id="papo" aria-live="polite">${papo.map(m => `<div class="res" style="margin:10px 0;${m.de === 'eu' ? 'background:var(--btn);color:var(--btnt);margin-left:15%' : 'margin-right:8%'}"><p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(tapa(m.t))}</p></div>`).join('')}${pensando && papo.at(-1)?.de === 'eu' ? '<div class="res soft" style="margin:10px 0">Pensando…</div>' : ''}</div>
+    ${papo.length ? '' : `<div class="chips">${['Quem está atrasado?', 'Quanto recebo este mês?', 'Quem paga melhor?'].map(t => `<button class="chip" data-a="perg" data-v="${t}">${t}</button>`).join('')}</div>`}<form id="fia"><label class="f">Sua pergunta<input id="perg" maxlength="500" autocomplete="off" value="${esc(perg)}"></label><button class="btn" ${pensando ? 'disabled' : ''}>Perguntar</button></form></section>` : ''}
+    ${graficos()}<section class="sec"><h2>Por cliente</h2>${cs.map(({ c, f }) => `<button class="li" data-a="cli" data-v="${esc(c.id)}">${av(c.nome)}<span><b>${esc(c.nome)}</b><small class="${f.atraso ? 'mau' : ''}">${f.atraso ? real(f.atraso) + ' em atraso' : f.deve ? 'em dia' : 'quitado'}, já pagou ${real(f.pago)}</small></span><span class="d"><b>${real(f.deve)}</b><small>falta receber</small></span></button>`).join('') || '<p class="vazio">Quando você lançar um empréstimo, o resumo de cada cliente aparece aqui.</p>'}</section>`;
+  },
+  historico() {
+    const l = lista('log').flatMap(d => d.itens).reverse().sort((a, b) => b.t.localeCompare(a.t)).slice(0, 300);
+    return `<div class="cab"><h1>Histórico de alterações</h1><p class="soft">O que foi criado, mudado ou apagado, e quando.</p></div>${l.map(i => `<div class="li"><span><b style="font-weight:500">${esc(tapa(i.x))}</b><small>${dataBR(i.t.slice(0, 10))} às ${esc(i.t.slice(11))}</small></span></div>`).join('') || '<p class="vazio">Nada por aqui ainda. A partir de agora, cada mudança fica registrada.</p>'}`;
+  },
+  notas() {
+    const l = lista('nota').sort((a, b) => b.data.localeCompare(a.data) || a.titulo.localeCompare(b.titulo, 'pt-BR'));
+    return `<div class="cab row"><h1>Anotações</h1><button class="btn" data-a="nota">Nova anotação</button></div><p class="soft">Guarde qualquer número ou lembrete. Nada daqui entra nas contas, nas dívidas ou nos recibos.</p><div style="margin-top:12px">${l.map(n => `<button class="li" data-a="nota" data-v="${esc(n.id)}"><span><b>${esc(n.titulo)}</b><small style="overflow-wrap:anywhere">${esc(n.texto || dataBR(n.data))}</small></span><b class="d" style="font-size:20px">${esc(n.numero)}</b></button>`).join('') || '<p class="vazio">Nenhuma anotação ainda.</p>'}</div>`;
+  },
+  simulador() {
+    sim ||= { valor: '1.000,00', n: '4', freq: 'mensal', data: hoje(), primeiro: N.somaMeses(hoje(), 1) };
+    return `<div class="cab"><h1>Simulador</h1><p class="soft">Teste valores à vontade. Nada é salvo.</p></div><div class="duas"><form id="fsim" data-calc>${camposCalc(sim)}</form><div><div id="res"></div><div id="parc"></div><button class="btn" data-a="usarSim" id="btSim" style="margin-top:16px">Criar empréstimo assim</button></div></div>`;
+  },
+  ajustes: () => `<div class="cab"><h1>Ajustes</h1></div><div class="duas"><section><h2>Seu nome no recibo</h2><form id="fnome" style="margin-top:10px"><label class="f">Quem recebe o dinheiro<input id="nome" maxlength="80" value="${esc(config.nome)}" autocomplete="name"></label><button class="btn">Salvar nome</button></form>
+    <section class="sec"><h2>Aparência</h2><p class="soft">Vale para este aparelho.</p><div class="chips">${[['', 'Automática'], ['light', 'Clara'], ['dark', 'Escura']].map(([k, t]) => `<button class="chip" data-a="tema" data-v="${k}" aria-pressed="${(local.le('onix-tema') || '') === k}">${t}</button>`).join('')}</div></section>
+    ${window.onixBase?.avisos ? `<section class="sec"><h2>Aviso de vencimento</h2><p class="soft">Uma notificação às 9h quando alguma parcela vence no dia. Não mostra nome nem valor.</p><div class="chips"><button class="btn sec" data-a="avisos">${onixBase.avisos.ligado() ? 'Desligar avisos' : 'Ligar avisos'}</button></div></section>` : ''}
+    <section class="sec"><h2>PIN de abertura</h2><p class="soft">${config.pin ? 'O PIN está ligado. O app pede o código ao abrir e depois de 2 minutos fora da tela.' : 'Pede um código ao abrir. Protege de curiosos com o seu aparelho na mão.'}</p><div class="chips"><button class="btn sec" data-a="${config.pin ? 'tiraPin' : 'poePin'}">${config.pin ? 'Desligar PIN' : 'Criar PIN'}</button></div></section></section>
+    <section><h2>Backup</h2><p class="soft">Baixa uma cópia com clientes, empréstimos, pagamentos, caixa e anotações. As imagens anexadas vão junto.${window.onixBase ? ' <b>Seus dados ficam só neste aparelho</b>, então baixe um backup toda semana.' : ''}</p><div class="chips">${downloads ? '<button class="btn sec" data-a="backup">Baixar backup</button>' : '<p class="soft">O download não está disponível nesta tela.</p>'}<label class="arq">Restaurar backup<input type="file" id="fback" accept=".json,application/json"></label></div>
+    <section class="sec"><h2>Limite de juros</h2><p class="soft">Entre pessoas físicas, a lei permite até ${pct(N.TETO_MES)} ao mês, o dobro da taxa legal de ${N.REF_TETO}. O app usa esse limite em "Quanto vou receber".</p></section>
+    <section class="sec"><h2>Exemplos</h2><p class="soft">${demo ? 'Você está vendo dados inventados.' : 'Veja o app com dados inventados, sem mexer nos seus.'}</p><div class="chips"><button class="btn sec" data-a="${demo ? 'usarReal' : 'verDemo'}">${demo ? 'Usar meus dados' : 'Ver exemplos'}</button></div></section></section></div>`
+};
+const graficos = () => {
+  const p = N.previsao(emps()), ms = N.meses(emps()), mx = Math.max(1, ...ms.flatMap(m => [m.emprestado, m.recebido])), mp = Math.max(1, p.d90);
+  return emps().length ? `<div class="duas"><section><h2>Quanto deve entrar</h2><div class="pn">${[['Em 30 dias', p.d30], ['Em 60 dias', p.d60], ['Em 90 dias', p.d90]].map(([t, v]) => `<div class="bar"><span>${t}</span><b>${real(v)}</b><i><i style="width:${v / mp * 100}%"></i></i></div>`).join('')}<p class="soft sm">Se todos pagarem no dia.${p.atrasado ? ' Fora isso, há ' + real(p.atrasado) + ' em atraso.' : ''}</p></div></section>
+  <section><h2>Emprestado e recebido por mês</h2><div class="pn"><p class="sm cores"><span><i style="background:var(--ink)"></i>Emprestado</span><span><i style="background:var(--ok)"></i>Recebido</span></p>${ms.map(m => `<div class="mes"><b>${MES[m.mes.slice(5) - 1]}</b><div>${[['--ink', m.emprestado], ['--ok', m.recebido]].map(([c, v]) => `<p><i style="width:${v / mx * 62}%;background:var(${c})"></i><small>${real(v)}</small></p>`).join('')}</div></div>`).join('')}</div></section></div>` : '';
+};
+const anexosHtml = (l, e, p) => `<div class="anx">${(l || []).map(a => `<button data-a="verAnx" data-e="${esc(e)}" data-p="${esc(p)}" data-v="${esc(a.id)}">${a.tipo === 'pdf' ? 'PDF<br>' + esc(a.nome) : `<img alt="${esc(a.nome)}" src="${esc(urlAnx(a))}">`}</button>`).join('')}</div><div class="chips">${demo || assets ? `<label class="arq">Anexar print ou comprovante<input type="file" accept="image/*,application/pdf" multiple data-anx data-e="${esc(e)}" data-p="${esc(p)}"></label>` : '<p class="soft">Anexos não estão disponíveis nesta tela.</p>'}</div>`;
+const urlAnx = a => a.url?.startsWith('blob:') ? a.url : window.onixBase ? onixBase.url(a.id) : '/_blob/' + encodeURIComponent(a.id);
+
+function desenha() {
+  if ($('#app').hidden) return;
+  const f = document.activeElement, fid = main.contains(f) && f.id, pos = fid && f.selectionStart;
+  if (fid && fid !== 'busca' && /INPUT|SELECT/.test(f.tagName)) return pintaAviso(); // não mexe no que está sendo digitado
+  pintando = true; try { main.innerHTML = telas[tela](); } finally { pintando = false; } pintaLista(); pintaAviso(); if (tela === 'simulador') recalcula($('#fsim'));
+  const marca = { cliente: 'clientes', emprestimo: 'emprestimos' }[tela] || tela;
+  document.querySelectorAll('#nav button').forEach(b => { const on = b.dataset.v === marca || (b.dataset.v === 'mais' && ['emprestimos', 'relatorio', 'caixa', 'simulador', 'notas', 'historico', 'ajustes'].includes(marca)); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); }); marcaNav();
+  if (fid) { const n = document.getElementById(fid); n?.focus(); try { n?.setSelectionRange(pos, pos); } catch {} }
+}
+function pintaOlho() { const b = $('#olho'); b.setAttribute('aria-pressed', oculto); b.setAttribute('aria-label', oculto ? 'Mostrar valores' : 'Esconder valores'); b.querySelector('path').setAttribute('d', 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 15a3 3 0 100-6 3 3 0 000 6' + (oculto ? 'M4 4l16 16' : '')); }
+function pintaAviso() {
+  const a = $('#aviso'); a.hidden = !demo && !motivo;
+  a.innerHTML = demo ? `<span>${esc(motivo || 'Clientes e valores inventados, para você testar.')}</span>${col ? '<button data-a="usarReal">Usar meus dados</button>' : ''}` : `<span>${esc(motivo)}</span>`;
+}
+const nivel = t => t === 'emprestimo' ? 2 : t === 'cliente' ? 1 : 0;
+function ir(t, v = null, daVolta = false) {
+  const dir = nivel(t) > nivel(tela) ? 'vai' : nivel(t) < nivel(tela) ? 'volta' : 'aba'; if (t !== tela) { busca = ''; filtro = 'todos'; }
+  tela = t; alvo = v; document.activeElement?.blur?.(); desenha(); scrollTo(0, 0); anima(dir);
+  if (window.onixBase && !daVolta) history.pushState({ tela, alvo }, '');
+}
+const calmo = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
+function anima(dir) { main.classList.remove('vai', 'volta', 'aba'); void main.offsetWidth; main.classList.add(dir); if (tela === 'inicio') sobe(); }
+function sobe() { // o total sobe até o valor
+  const el = main.querySelector('.pedra .gr'), v = Number(el?.dataset.v); if (!el || oculto || calmo() || !(v > 0)) return; const t0 = performance.now(), fim = el.textContent;
+  const passo = t => { if (!el.isConnected) return; const k = Math.min(1, (t - t0) / 700); el.textContent = k < 1 ? N.real(Math.round(v * (1 - (1 - k) ** 3))) : fim; if (k < 1) requestAnimationFrame(passo); }; requestAnimationFrame(passo);
+}
+function marcaNav() { const b = [...document.querySelectorAll('#nav [aria-current]')].find(x => x.offsetParent), i = $('#ind'); if (!b) return; i.style.transform = `translate(${b.offsetLeft}px,${b.offsetTop}px)`; i.style.width = b.offsetWidth + 'px'; i.style.height = b.offsetHeight + 'px'; }
+addEventListener('resize', marcaNav);
+addEventListener('popstate', ev => { if (!window.onixBase || $('#app').hidden) return; if (dlg.open) { fecha(); return history.pushState({ tela, alvo }, ''); } ir(ev.state?.tela && telas[ev.state.tela] ? ev.state.tela : 'inicio', ev.state?.alvo ?? null, true); });
+let tt; const toast = m => { const t = $('#toast'); t.textContent = m; t.hidden = false; clearTimeout(tt); tt = setTimeout(() => t.hidden = true, 4200); };
+
+// ---------- calculadora ----------
+const K0 = () => ({ a: null, op: '', n: '0', novo: true, conta: '' }); let calc = K0(), calcAberta = false;
+const num = x => Number.isFinite(x) ? String(+x.toPrecision(12)) : 'Erro', visor = t => t === 'Erro' ? t : /e/.test(t) ? t.replace('.', ',') : t.replace(/^(-?)(\d+)/, (m, g, d) => g + d.replace(/\B(?=(\d{3})+$)/g, '.')).replace(/\.(?=\d*$)/, m => t.includes('.') ? ',' : m);
+const faz = (a, op, b) => op === '+' ? a + b : op === '-' ? a - b : op === '×' ? a * b : b === 0 ? NaN : a / b;
+function tecla(k) {
+  if (calc.n === 'Erro' && k !== 'C') calc = K0(); const c = calc;
+  if (/^\d$/.test(k)) { if (c.novo) { c.n = k; c.novo = false; if (!c.op) c.conta = ''; } else if (c.n.replace(/\D/g, '').length < 12) c.n = c.n === '0' ? k : c.n + k; }
+  else if (k === ',') { if (c.novo) { c.n = '0.'; c.novo = false; if (!c.op) c.conta = ''; } else if (!c.n.includes('.')) c.n += '.'; }
+  else if (k === 'C') calc = K0();
+  else if (k === '⌫') { if (!c.novo) { c.n = c.n.slice(0, -1); if (!c.n || c.n === '-') c.n = '0'; } }
+  else if (k === '%') { const v = Number(c.n); c.n = num(c.op === '+' || c.op === '-' ? c.a * v / 100 : v / 100); c.novo = false; }
+  else if (k === '=') { if (c.op) { const b = Number(c.n); c.conta = `${visor(num(c.a))} ${c.op} ${visor(num(b))} =`; c.n = num(faz(c.a, c.op, b)); c.a = null; c.op = ''; c.novo = true; } }
+  else { if (c.op && !c.novo) c.n = num(faz(c.a, c.op, Number(c.n))); if (c.n === 'Erro') { c.op = ''; c.novo = true; return; } c.a = Number(c.n); c.op = k; c.novo = true; c.conta = visor(num(c.a)) + ' ' + k; }
+}
+const nomeTecla = { C: 'Limpar', '⌫': 'Apagar último', '÷': 'Dividir', '×': 'Vezes', '-': 'Menos', '+': 'Mais', '%': 'Por cento', '=': 'Igual', ',': 'Vírgula' };
+const calcHtml = () => `<button type="button" class="btn sec" data-a="abreCalc" aria-expanded="${calcAberta}" style="margin-bottom:14px">Calculadora</button><div class="calc" ${calcAberta ? '' : 'hidden'}><div class="vis" aria-live="polite"><small>${esc(calc.conta)}&nbsp;</small><b>${esc(visor(calc.n))}</b></div><div class="tec">${['C', '⌫', '%', '÷', '7', '8', '9', '×', '4', '5', '6', '-', '1', '2', '3', '+', '0', ',', '='].map(k => `<button type="button" data-a="tec" data-v="${k}" aria-label="${nomeTecla[k] || k}" class="${/[÷×+-]/.test(k) ? 'op' : k === '=' ? 'ig' : ''}">${k === '-' ? '−' : k}</button>`).join('')}</div></div>`;
+
+// ---------- janelas ----------
+let janela = null; // para reabrir se a página atualizar
+let indo = 0;
+function abre(html, info = null) { clearTimeout(indo); indo = 0; dlg.classList.remove('sai'); dlg.innerHTML = html; janela = info; if (!dlg.open) dlg.showModal(); const c = dlg.querySelector('[data-calc]'); if (c) recalcula(c); dlg.scrollTop = 0; }
+const fecha = ja => { if (!dlg.open || indo) return; if (ja === true || calmo()) return dlg.close(); dlg.classList.add('sai'); indo = setTimeout(() => { indo = 0; dlg.classList.remove('sai'); dlg.close(); }, 170); };
+dlg.addEventListener('cancel', ev => { ev.preventDefault(); fecha(); });
+dlg.addEventListener('close', () => { janela = null; dlg.innerHTML = ''; });
+const pes = (t) => `<p class="err" role="alert"></p><div class="row"><button type="button" class="btn sec" data-a="fecha">Cancelar</button><button class="btn">${t}</button></div>`;
+const opts = (l, v) => l.map(([k, t]) => `<option value="${esc(k)}"${k === v ? ' selected' : ''}>${esc(t)}</option>`).join('');
+const camposCalc = d => `<div class="g2"><label class="f">Valor emprestado<input id="k-valor" name="valor" inputmode="decimal" placeholder="0,00" required value="${esc(d.valor)}"></label><label class="f">Quanto vou receber<input id="k-rec" name="receber" inputmode="decimal" placeholder="O mesmo valor" value="${esc(d.receber)}"></label></div>
+${calcHtml()}<label class="f">Data do empréstimo<input id="k-data" type="date" name="data" required value="${esc(d.data)}"></label><div class="g2"><label class="f">Parcelas<input id="k-n" name="n" type="number" min="1" max="120" inputmode="numeric" required value="${esc(d.n)}"></label><label class="f">Intervalo<select id="k-freq" name="freq">${opts([['mensal', 'Todo mês'], ['quinzenal', 'A cada 15 dias'], ['semanal', 'Toda semana']], d.freq)}</select></label></div>
+<label class="f">Primeiro vencimento<input id="k-primeiro" type="date" name="primeiro" required value="${esc(d.primeiro)}"></label>`;
+function leCalc(f) {
+  const v = Object.fromEntries(new FormData(f)), o = { valor: N.lerDinheiro(v.valor), taxa: 0, modo: 'total', extra: v.receber.trim() ? N.lerDinheiro(v.receber) - N.lerDinheiro(v.valor) : 0, n: Number(v.n), freq: v.freq, data: v.data, primeiro: v.primeiro };
+  const erro = !(o.valor > 0) ? 'Digite o valor emprestado.' : Number.isNaN(o.extra) ? 'Digite quanto vai receber só com números.' : o.extra < 0 ? 'O valor a receber não pode ser menor que o emprestado.' : !(Number.isInteger(o.n) && o.n >= 1 && o.n <= 120) ? 'Use de 1 a 120 parcelas.' : !N.dataOk(o.data) || !N.dataOk(o.primeiro) ? 'Confira as datas.' : o.primeiro < o.data ? 'O primeiro vencimento não pode ser antes do empréstimo.' : '';
+  const c = erro ? null : N.calcular(o); if (c) o.taxa = Math.round(c.juros / o.valor * 1e6) / 1e4; delete o.extra; return { o, erro, c };
+}
+function recalcula(f) {
+  const { o, erro, c } = leCalc(f), r = f.querySelector('#res') || $('#res'); if (!r) return;
+  r.innerHTML = erro ? `<div class="res soft">${erro}</div>` : `${''}` + (c.passou ? `<div class="res no"><p><b>Neste prazo, você pode receber até ${real(o.valor + c.maxJuros)}.</b></p><p>Acima disso, a diferença passa do limite legal de juros e o empréstimo não é salvo.</p><button type="button" class="lk" data-a="teto" data-v="${o.valor + c.maxJuros}">Usar esse valor</button></div>` : `<div class="res"><p class="v">${o.n} × ${real(c.parcelas[0].valor)}</p><p>Você empresta ${real(o.valor)} e recebe ${real(c.total)}${c.juros ? `. A diferença de ${real(c.juros)} são os juros.` : '.'}</p>${o.valor + c.maxJuros > c.total ? `<p class="soft sm">Neste prazo dá para receber até ${real(o.valor + c.maxJuros)}.</p>` : ''}</div>`);
+  const pc = $('#parc'); if (pc) { pc.innerHTML = c && !c.passou ? c.parcelas.map((p, i) => `<div class="li" style="min-height:44px"><span>${i + 1}ª, ${dataBR(p.venc)}</span><b>${real(p.valor)}</b></div>`).join('') : ''; $('#btSim').disabled = !c || c.passou; }
+}
+const br = c => (c / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 });
+const jan = {
+  nota(id) { const n = pega(id) || {}; abre(`<form data-f="nota" data-id="${esc(id || '')}"><h2>${id ? 'Editar anotação' : 'Nova anotação'}</h2><label class="f">Título<input id="n-tit" name="titulo" required maxlength="80" value="${esc(n.titulo)}"></label><label class="f">Número<input id="n-num" name="numero" inputmode="decimal" maxlength="20" placeholder="O que você quiser" value="${esc(n.numero)}"></label><label class="f">Texto<textarea id="n-txt" name="texto" maxlength="2000">${esc(n.texto)}</textarea></label>${id ? `<button type="button" class="btn per" data-a="delNota" data-v="${esc(id)}">Apagar anotação</button>` : ''}${pes('Salvar')}</form>`, ['nota', id]); },
+  cliente(id) { const c = pega(id) || {}; abre(`<form data-f="cliente" data-id="${esc(id || '')}"><h2>${id ? 'Editar cliente' : 'Novo cliente'}</h2><label class="f">Nome<input id="c-nome" name="nome" required maxlength="80" value="${esc(c.nome)}"></label><label class="f">WhatsApp, com DDD<input id="c-contato" name="contato" inputmode="tel" maxlength="80" placeholder="(11) 90000-0000" value="${esc(c.contato)}"></label><label class="f">Limite para emprestar<input id="c-lim" name="limite" inputmode="decimal" maxlength="20" placeholder="Sem limite" value="${c.limite ? br(c.limite) : ''}"></label><label class="f">Observações<textarea id="c-obs" name="obs" maxlength="2000" placeholder="Ex.: demora para pagar">${esc(c.obs)}</textarea></label>${pes('Salvar')}</form>`, ['cliente', id]); },
+  emprestimo(id, cli, pre) {
+    const e = id && pega(id), d = e ? { ...e, valor: (e.valor / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 }), receber: e.juros ? ((e.valor + e.juros) / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 }) : '' } : pre || { valor: '', n: 1, freq: 'mensal', data: hoje(), primeiro: N.somaMeses(hoje(), 1) };
+    abre(`<form data-f="emprestimo" data-calc data-id="${esc(id || '')}"><h2>${e ? 'Editar empréstimo' : 'Novo empréstimo'}</h2><label class="f">Cliente<select id="k-cli" name="cliente" required>${clientes().length ? '<option value="">Escolha</option>' : ''}${opts([...clientes().map(c => [c.id, c.nome]), ...(e ? [] : [['novo', '+ Cadastrar cliente novo']])], e?.cliente || cli)}</select></label><div id="k-novo" class="g2" ${clientes().length ? 'hidden' : ''}><label class="f">Nome do cliente<input id="k-nome" name="nome" maxlength="80"></label><label class="f">WhatsApp, com DDD<input id="k-contato" name="contato" inputmode="tel" maxlength="80" placeholder="(11) 90000-0000"></label></div>${camposCalc(d)}<div id="res"></div><label class="f">Observações<textarea id="k-obs" name="obs" maxlength="2000">${esc(e?.obs)}</textarea></label>${pes('Salvar empréstimo')}</form>`, ['emprestimo', id, cli]);
+  },
+  pagamento(eid) {
+    const l = emps().map(e => ({ e, s: N.situacao(e) })).filter(x => x.s.resta > 0).sort((a, b) => (a.s.proxima.dias) - (b.s.proxima.dias)); if (!l.length) return toast('Nenhum empréstimo em aberto.');
+    const at = l.find(x => x.e.id === eid) || l[0];
+    abre(`<form data-f="pagamento"><h2>Registrar pagamento</h2><label class="f">Quem pagou<select id="p-emp" name="emp">${opts(l.map(x => [x.e.id, nomeDe(x.e) + ', falta ' + real(x.s.resta)]), at.e.id)}</select></label><label class="f">Valor recebido<input id="p-valor" name="valor" inputmode="decimal" required></label><div class="chips" id="p-ch" style="margin-top:-4px"></div><div class="g2"><label class="f">Data<input id="p-data" type="date" name="data" required max="${hoje()}" value="${hoje()}"></label><label class="f">Forma<select id="p-forma" name="forma">${opts(['Pix', 'Dinheiro', 'Transferência', 'Outro'].map(x => [x, x]))}</select></label></div><p class="soft sm" style="margin-bottom:14px">Pode ser só uma parte. O valor abate primeiro a parcela mais antiga.</p>${pes('Confirmar pagamento')}</form>`, ['pagamento', eid]); chipsPg();
+  },
+  quitar(id) { const e = pega(id), q = N.quitacao(e); abre(`<form data-f="quitar" data-id="${esc(id)}"><h2>Quitar hoje</h2><div class="res"><p>Falta ${real(q.resta)}</p>${q.desconto ? `<p>Desconto dos juros que ainda não venceram: ${real(q.desconto)}</p>` : ''}<p class="v" style="margin-top:8px">${real(q.valor)}</p><p class="soft sm">${q.desconto ? 'É o valor para encerrar o empréstimo hoje.' : 'Sem juros a descontar, é o mesmo valor que falta.'}</p></div><label class="f">Forma<select id="q-forma" name="forma">${opts(['Pix', 'Dinheiro', 'Transferência', 'Outro'].map(x => [x, x]))}</select></label>${pes('Recebi e quitei')}</form>`); },
+  caixa(id) { const c = pega(id) || { tipo: 'entrada', data: hoje() }; abre(`<form data-f="caixa" data-id="${esc(id || '')}"><h2>${id ? 'Editar movimentação' : 'Movimentar o caixa'}</h2><label class="f">Tipo<select id="x-tipo" name="tipo">${opts([['entrada', 'Coloquei dinheiro'], ['saida', 'Tirei dinheiro']], c.tipo)}</select></label><div class="g2"><label class="f">Valor<input id="x-valor" name="valor" inputmode="decimal" required placeholder="0,00" value="${c.valor ? (c.valor / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 }) : ''}"></label><label class="f">Data<input id="x-data" type="date" name="data" required value="${esc(c.data)}"></label></div><label class="f">Descrição<input id="x-desc" name="desc" maxlength="120" value="${esc(c.desc)}"></label>${id ? `<button type="button" class="btn per" data-a="delCaixa" data-v="${esc(id)}">Apagar movimentação</button>` : ''}${pes('Salvar')}</form>`, ['caixa', id]); },
+  pg(eid, pid) {
+    const e = pega(eid), p = e?.pagamentos?.find(x => x.id === pid); if (!p) return fecha();
+    abre(`<div class="cx"><h2>Pagamento de ${esc(nomeDe(e))}</h2><p style="font-size:32px;font-weight:700;letter-spacing:-.03em" class="ok">${real(p.valor)}</p><p class="soft">${dataBR(p.data)}, ${esc(p.forma)}</p><h2 style="font-size:18px;margin:20px 0 0">Comprovantes</h2>${anexosHtml(p.anexos, eid, pid)}<div class="chips">${downloads ? `<button class="btn" data-a="recibo" data-e="${esc(eid)}" data-v="${esc(pid)}">Baixar recibo em PDF</button>` : '<p class="soft">O recibo em PDF só baixa com o app aberto no Claude.</p>'}</div><div class="row"><button class="btn per" data-a="delPg" data-e="${esc(eid)}" data-v="${esc(pid)}">Apagar pagamento</button><button class="btn sec" data-a="fecha">Fechar</button></div></div>`, ['pg', eid, pid]);
+  }
+};
+function chipsPg() { const e = pega($('#p-emp').value), s = N.situacao(e), br = c => (c / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 }); $('#p-valor').value = br(s.proxima.falta); $('#p-ch').innerHTML = `<button type="button" class="chip" data-a="poeV" data-v="${br(s.proxima.falta)}">Parcela ${s.proxima.i + 1}</button>${s.atraso > s.proxima.falta ? `<button type="button" class="chip" data-a="poeV" data-v="${br(s.atraso)}">Tudo em atraso</button>` : ''}<button type="button" class="chip" data-a="poeV" data-v="${br(s.resta)}">Quitar tudo</button>`; }
+function confirma(t, p, bt, fn) { abre(`<div class="cx"><h2>${esc(t)}</h2><p style="margin-bottom:20px">${esc(p)}</p><div class="row"><button class="btn sec" data-a="fecha">Voltar</button><button class="btn" id="sim">${esc(bt)}</button></div></div>`); $('#sim').onclick = async ev => { ev.target.disabled = true; try { await fn(); fecha(); } catch (e) { fecha(); toast(erroTxt(e)); } }; }
+
+const salva = {
+  async quitar(f, v, id) { const e = pega(id), q = N.quitacao(e); if (!(q.resta > 0)) throw 'Este empréstimo já está quitado.'; if (e.data > hoje()) throw 'A data do empréstimo ainda não chegou.'; const p = { id: novoId(), valor: q.valor, data: hoje(), forma: v.forma, anexos: [] }; if (q.desconto) p.desconto = q.desconto; await grava(id, { ...e, pagamentos: [...(e.pagamentos || []), p] }); reg(`Quitou o empréstimo de ${nomeDe(e)} com ${N.real(q.valor)}${q.desconto ? ' e desconto de ' + N.real(q.desconto) : ''}`); toast('Empréstimo quitado!'); ir('emprestimo', id); },
+  async nota(f, v, id) { if (!v.titulo.trim()) throw 'Digite o título.'; const num = v.numero.trim(); if (num && !/^-?[\d.,]+$/.test(num)) throw 'No campo Número, use só números.'; await grava(id || novoId(), { k: 'nota', titulo: v.titulo.trim(), numero: num, texto: v.texto.trim(), data: pega(id)?.data || hoje() }); toast('Anotação salva.'); },
+  async cliente(f, v, id) {
+    if (!v.nome.trim()) throw 'Digite o nome.'; const lim = v.limite.trim() ? N.lerDinheiro(v.limite) : 0; if (!(lim >= 0)) throw 'Digite o limite só com números.';
+    const a = pega(id), n = id || novoId(), d = { ...(a || {}), k: 'cliente', nome: v.nome.trim(), contato: v.contato.trim(), obs: v.obs.trim(), limite: lim }; await grava(n, d);
+    if (!a) reg('Cadastrou o cliente ' + d.nome); else { const m = [['nome', 'nome'], ['contato', 'contato'], ['obs', 'observações'], ['limite', 'limite']].filter(([k]) => (a[k] || '') !== (d[k] || '')).map(([k, t]) => k === 'obs' ? t : `${t} de "${k === 'limite' ? (a[k] ? N.real(a[k]) : 'sem limite') : a[k] || 'vazio'}" para "${k === 'limite' ? (d[k] ? N.real(d[k]) : 'sem limite') : d[k] || 'vazio'}"`); if (m.length) reg(`Editou o cliente ${d.nome}: ${m.join(', ')}`); }
+    toast('Cliente salvo.'); if (!id) ir('cliente', n);
+  },
+  async emprestimo(f, v, id) {
+    const { o, erro, c } = leCalc(f), nv = v.cliente === 'novo'; if (nv && !v.nome.trim()) throw 'Digite o nome do cliente.'; if (!nv && !pega(v.cliente)) throw 'Escolha o cliente.'; if (erro) throw erro; if (c.passou) throw `Neste prazo, você pode receber até ${real(o.valor + c.maxJuros)}.`;
+    const lc = !nv && pega(v.cliente).limite, us = lc ? usado(v.cliente, id) + o.valor : 0; if (lc && us > lc && !f.dataset.ciente) { f.dataset.ciente = 1; throw `Passa do limite de ${N.real(lc)} que você definiu para este cliente: ficaria com ${N.real(us)} emprestados. Toque em salvar de novo para continuar mesmo assim.`; }
+    const a = pega(id); if (a?.pagamentos?.length) throw 'Este empréstimo já tem pagamento e não pode mais ser editado.';
+    const livre = N.resumo(emps(), caixa()).caixa + (a ? a.valor : 0), n = id || novoId();
+    if (nv) { v.cliente = novoId(); await grava(v.cliente, { k: 'cliente', nome: v.nome.trim(), contato: v.contato.trim(), obs: '' }); const s = f.querySelector('#k-cli'); s.add(new Option(v.nome.trim(), v.cliente)); s.value = v.cliente; $('#k-novo').hidden = true; }
+    await grava(n, { k: 'emprestimo', cliente: v.cliente, ...o, juros: c.juros, parcelas: c.parcelas, obs: v.obs.trim(), anexos: a?.anexos || [], pagamentos: [] });
+    reg(a ? `Editou o empréstimo de ${pega(v.cliente)?.nome}: de ${N.real(a.valor)} em ${a.parcelas.length}x para ${N.real(o.valor)} em ${o.n}x` : `Emprestou ${N.real(o.valor)} para ${pega(v.cliente)?.nome || v.nome.trim()}, em ${o.n}x`);
+    toast(livre < o.valor ? 'Salvo. Atenção: o caixa ficou negativo.' : 'Empréstimo salvo.'); ir('emprestimo', n);
+  },
+  async pagamento(f, v) {
+    const e = pega(v.emp), val = N.lerDinheiro(v.valor), s = N.situacao(e); if (!(val > 0)) throw 'Digite o valor recebido.'; if (val > s.resta) throw `Falta só ${real(s.resta)} neste empréstimo.`; if (!N.dataOk(v.data) || v.data > hoje()) throw 'Confira a data do pagamento.'; if (v.data < e.data) throw 'O pagamento não pode ser antes do empréstimo.';
+    const p = { id: novoId(), valor: val, data: v.data, forma: v.forma, anexos: [] };
+    await grava(e.id, { ...e, pagamentos: [...(e.pagamentos || []), p] }); reg(`Registrou pagamento de ${N.real(val)} de ${nomeDe(e)}`); toast(val === s.resta ? 'Empréstimo quitado!' : 'Pagamento registrado. Falta ' + real(s.resta - val) + '.'); ir('emprestimo', e.id);
+  },
+  async caixa(f, v, id) { const val = N.lerDinheiro(v.valor); if (!(val > 0)) throw 'Digite o valor.'; if (!N.dataOk(v.data)) throw 'Confira a data.'; await grava(id || novoId(), { k: 'caixa', tipo: v.tipo, valor: val, data: v.data, desc: v.desc.trim() }); reg(`${id ? 'Editou no caixa: ' : ''}${v.tipo === 'entrada' ? 'Entrada' : 'Retirada'} de ${N.real(val)}${v.desc.trim() ? ', ' + v.desc.trim() : ''}`); toast('Caixa atualizado.'); }
+};
+const salvaConfig = async m => { const n = { ...config, ...m, k: 'config' }; for (const k in n) if (n[k] === null) delete n[k]; if (col) await col.doc('config').set(n); config = n; desenha(); };
+
+// ---------- anexos, recibo e backup ----------
+async function reduz(file) {
+  if (file.type === 'application/pdf') return file;
+  const u = URL.createObjectURL(file);
+  try { const im = new Image(); im.src = u; await im.decode(); const k = Math.min(1, 1800 / Math.max(im.naturalWidth, im.naturalHeight)), c = document.createElement('canvas'); c.width = Math.round(im.naturalWidth * k); c.height = Math.round(im.naturalHeight * k); const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height); x.drawImage(im, 0, 0, c.width, c.height); return await new Promise(r => c.toBlob(r, 'image/jpeg', .85)); } finally { URL.revokeObjectURL(u); }
+}
+const comAnexos = (e, pid, fn) => pid ? { ...e, pagamentos: e.pagamentos.map(p => p.id === pid ? { ...p, anexos: fn(p.anexos || []) } : p) } : { ...e, anexos: fn(e.anexos || []) };
+async function anexa(inp) {
+  const { e: eid, p: pid } = inp.dataset, fs = [...inp.files]; let n = 0; toast('Enviando…');
+  for (const f of fs) try {
+    const b = await reduz(f), tipo = b.type === 'application/pdf' ? 'pdf' : 'img'; let a;
+    if (demo) a = { id: novoId(), url: URL.createObjectURL(b) }; else a = { id: (await assets.upload(b, { type: b.type })).id };
+    await grava(eid, comAnexos(pega(eid), pid, l => [...l, { ...a, nome: f.name.slice(0, 80), tipo }])); n++;
+  } catch (e) { toast(e?.code === 'too_large' ? 'Arquivo grande demais (até 32 MB).' : 'Não deu para anexar ' + f.name + '.'); }
+  if (n) toast(n > 1 ? n + ' arquivos anexados.' : 'Arquivo anexado.'); if (pid && dlg.open && !indo) jan.pg(eid, pid);
+}
+const script = u => new Promise((ok, no) => { const s = document.createElement('script'); s.src = u; s.onload = ok; s.onerror = () => { s.remove(); no(Error('biblioteca')); }; document.head.append(s); });
+async function pdfRecibo(e, p) {
+  if (!window.jspdf) await script(window.onixBase ? 'libs/jspdf.umd.min.js' : 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.2/jspdf.umd.min.js');
+  const d = new jspdf.jsPDF({ format: 'a5', orientation: 'landscape' }), nome = nomeDe(e), s = N.situacao(e), i = e.pagamentos.indexOf(p), ate = [...e.pagamentos].sort((a, b) => a.data.localeCompare(b.data) || e.pagamentos.indexOf(a) - e.pagamentos.indexOf(b)), pago = ate.slice(0, ate.indexOf(p) + 1).reduce((a, x) => a + x.valor, 0), falta = s.total - pago - ate.slice(0, ate.indexOf(p) + 1).reduce((a, x) => a + (x.desconto || 0), 0);
+  d.setFillColor(12, 12, 14); d.rect(0, 0, 210, 26, 'F'); d.setTextColor(255); d.setFont('helvetica', 'bold'); d.setFontSize(18); d.text('Recibo de pagamento', 14, 16.5); d.setFontSize(10); d.setFont('helvetica', 'normal'); d.text('Nº ' + p.id.slice(0, 8).toUpperCase(), 196, 16, { align: 'right' });
+  d.setTextColor(17); d.setFont('helvetica', 'bold'); d.setFontSize(30); d.text(real(p.valor), 14, 46);
+  if (falta <= 0) { d.setDrawColor(20, 121, 74); d.setTextColor(20, 121, 74); d.setLineWidth(.8); d.roundedRect(154, 35, 42, 14, 2, 2); d.setFontSize(15); d.text('QUITADO', 175, 44, { align: 'center' }); d.setTextColor(17); }
+  d.setFont('helvetica', 'normal'); d.setFontSize(12);
+  d.text(d.splitTextToSize(`Recebi de ${nome} a quantia de ${real(p.valor)}, em ${dataBR(p.data)}, por ${p.forma === 'Outro' ? 'outra forma de pagamento' : p.forma}, referente ao empréstimo de ${real(e.valor)} feito em ${dataBR(e.data)}.${p.desconto ? ` Quitação antecipada, com desconto de ${real(p.desconto)}.` : ''}`, 182), 14, 60);
+  [['Total combinado', real(s.total)], ['Pago até esta data', real(pago)], ['Saldo restante', real(falta)]].forEach(([t, v], k) => { const x = 14 + k * 62; d.setFontSize(10); d.setTextColor(95); d.text(t, x, 86); d.setFontSize(14); d.setTextColor(17); d.text(v, x, 93); });
+  d.setLineWidth(.3); d.setDrawColor(17); d.line(14, 122, 104, 122); d.setFontSize(11); d.text(d.splitTextToSize(config.nome || 'Assinatura de quem recebeu', 90), 14, 128); d.text('Emitido em ' + dataBR(hoje()), 196, 128, { align: 'right' });
+  if (demo) { d.setFontSize(10); d.setTextColor(150); d.text('EXEMPLO, sem valor', 196, 142, { align: 'right' }); }
+  return d.output('blob');
+}
+async function pdfRelatorio() {
+  if (!window.jspdf) await script(window.onixBase ? 'libs/jspdf.umd.min.js' : 'https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.2/jspdf.umd.min.js');
+  const d = new jspdf.jsPDF({ format: 'a4' }), r = N.resumo(emps(), caixa()), hj = hoje(); let y = 0;
+  const cor = c => d.setTextColor(...c), pr = [17, 17, 19], ci = [95, 97, 99], vm = [179, 38, 30], fonte = (n, b) => { d.setFont('helvetica', b ? 'bold' : 'normal'); d.setFontSize(n); };
+  const cabe = h => { if (y + h > 280) { d.addPage(); y = 20; return true; } return false; }, curto = (t, w) => { t = String(t); if (d.getTextWidth(t) <= w) return t; while (t && d.getTextWidth(t + '...') > w) t = t.slice(0, -1); return t + '...'; };
+  const titulo = t => { cabe(26); y += 9; fonte(14, 1); cor(pr); d.text(t, 14, y); y += 7; };
+  const tabela = (cols, linhas, vazio) => {
+    const cab = () => { fonte(9); cor(ci); cols.forEach(c => d.text(c.t, c.x, y, { align: c.a || 'left' })); y += 2; d.setDrawColor(17); d.setLineWidth(.3); d.line(14, y, 196, y); y += 5.5; };
+    if (!linhas.length) { fonte(11); cor(ci); d.text(vazio, 14, y); y += 6; return; }
+    cab(); for (const l of linhas) { if (cabe(8)) cab(); fonte(10); l.v.forEach((v, i) => { cor(l.mau && i === l.mau ? vm : pr); d.text(curto(v, cols[i].w), cols[i].x, y, { align: cols[i].a || 'left' }); }); y += 2.3; d.setDrawColor(225); d.setLineWidth(.15); d.line(14, y, 196, y); y += 5; }
+  };
+  d.setFillColor(12, 12, 14); d.rect(0, 0, 210, 30, 'F'); d.setTextColor(255); fonte(20, 1); d.text('Relatório de empréstimos', 14, 19); fonte(10); d.text('Posição em ' + dataBR(hj), 196, 19, { align: 'right' });
+  y = 42; [['Meu dinheiro', r.total], ['Em caixa', r.caixa], ['Total emprestado', r.emprestado], ['A receber', r.receber], ['Recebido no mês', r.mes], ['Em atraso', r.atraso]].forEach(([t, v], i) => { const x = 14 + (i % 3) * 62, yy = y + (i > 2 ? 17 : 0); fonte(9.5); cor(ci); d.text(t, x, yy); fonte(15, 1); cor(t === 'Em atraso' && v ? vm : pr); d.text(real(v), x, yy + 7); }); y += 28;
+  if (textoIA) { titulo('Resumo'); fonte(11); cor(pr); for (const l of d.splitTextToSize(textoIA.replace(/[\u2010-\u2015]/g, '-').replace(/[\u2018\u2019]/g, "'").replace(/[\u201c\u201d]/g, '"').replace(/[^\n\x20-\xff]/g, ''), 182)) { if (cabe(6)) { fonte(11); cor(pr); } d.text(l, 14, y); y += 5.6; } fonte(9); cor(ci); d.text('Texto escrito por inteligência artificial. Confira com os números.', 14, y + 1); y += 4; }
+  { const p = N.previsao(emps()); titulo('Quanto deve entrar'); tabela([{ t: 'Em 30 dias', x: 14, w: 40 }, { t: 'Em 60 dias', x: 60, w: 40 }, { t: 'Em 90 dias', x: 106, w: 40 }, { t: 'Já em atraso', x: 196, w: 40, a: 'right' }], [{ v: [real(p.d30), real(p.d60), real(p.d90), real(p.atrasado)], mau: p.atrasado ? 3 : 0 }], ''); }
+  titulo('Clientes'); tabela([{ t: 'Cliente', x: 14, w: 62 }, { t: 'Já pagou', x: 112, w: 32, a: 'right' }, { t: 'Em atraso', x: 154, w: 36, a: 'right' }, { t: 'Falta receber', x: 196, w: 38, a: 'right' }], clientes().map(c => ({ c, f: fichaCli(c) })).filter(x => x.f.es.length).sort((a, b) => b.f.deve - a.f.deve).map(({ c, f }) => ({ v: [c.nome, real(f.pago), real(f.atraso), real(f.deve)], mau: f.atraso ? 2 : 0 })), 'Nenhum cliente com empréstimo.');
+  titulo('Parcelas em aberto'); tabela([{ t: 'Vencimento', x: 14, w: 24 }, { t: 'Cliente', x: 40, w: 66 }, { t: 'Parcela', x: 112, w: 20 }, { t: 'Situação', x: 132, w: 34 }, { t: 'Falta', x: 196, w: 28, a: 'right' }], abertas().map(({ e, p }) => ({ v: [dataBR(p.venc), nomeDe(e), `${p.i + 1} de ${e.parcelas.length}`, p.dias < 0 ? `atrasada, ${-p.dias} d` : p.dias === 0 ? 'vence hoje' : 'a vencer', real(p.falta)], mau: p.dias < 0 ? 3 : 0 })), 'Nenhuma parcela em aberto.');
+  titulo('Empréstimos'); tabela([{ t: 'Data', x: 14, w: 24 }, { t: 'Cliente', x: 40, w: 48 }, { t: 'Emprestado', x: 118, w: 28, a: 'right' }, { t: 'A receber', x: 144, w: 25, a: 'right' }, { t: 'Pago', x: 170, w: 25, a: 'right' }, { t: 'Falta', x: 196, w: 25, a: 'right' }], emps().sort((a, b) => b.data.localeCompare(a.data)).map(e => { const s = N.situacao(e); return { v: [dataBR(e.data), nomeDe(e), real(e.valor), real(s.total), real(s.pago), real(s.resta)] }; }), 'Nenhum empréstimo.');
+  titulo('Pagamentos deste mês'); tabela([{ t: 'Data', x: 14, w: 24 }, { t: 'Cliente', x: 40, w: 84 }, { t: 'Forma', x: 130, w: 34 }, { t: 'Valor', x: 196, w: 30, a: 'right' }], emps().flatMap(e => (e.pagamentos || []).filter(p => p.data.slice(0, 7) === hj.slice(0, 7)).map(p => ({ d: p.data, v: [dataBR(p.data), nomeDe(e), p.forma || '', real(p.valor)] }))).sort((a, b) => b.d.localeCompare(a.d)), 'Nenhum pagamento neste mês.');
+  const n = d.getNumberOfPages(); for (let i = 1; i <= n; i++) { d.setPage(i); fonte(9); cor(ci); d.text((demo ? 'EXEMPLO, dados inventados' : config.nome || 'Ônix'), 14, 290); d.text(`Página ${i} de ${n}`, 196, 290, { align: 'right' }); }
+  return d.output('blob');
+}
+// A IA recebe códigos ([C1]) no lugar dos nomes; a troca é feita aqui, no aparelho.
+async function planilha() {
+  if (!window.ExcelJS) await script(window.onixBase ? 'libs/exceljs.min.js' : 'https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js');
+  const wb = new ExcelJS.Workbook(), R = '"R$" #,##0.00;[Red]-"R$" #,##0.00', dt = x => { const [y, m, d] = x.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)); }, v = c => c / 100;
+  const aba = (nome, cols, linhas) => {
+    const w = wb.addWorksheet(nome, { views: [{ state: 'frozen', ySplit: 1, showGridLines: false }], pageSetup: { orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
+    w.columns = cols.map(([header, width, f]) => ({ header, width, style: f ? { numFmt: f } : {} })); w.addRows(linhas);
+    w.getRow(1).height = 22; w.getRow(1).eachCell(c => { c.font = { bold: true, color: { argb: 'FFFFFFFF' } }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0C0C0E' } }; c.alignment = { vertical: 'middle' }; });
+    for (let i = 2; i <= linhas.length + 1; i++) w.getRow(i).eachCell({ includeEmpty: true }, c => { c.border = { bottom: { style: 'hair', color: { argb: 'FFBBBBBB' } } }; });
+    if (linhas.length) w.autoFilter = { from: { row: 1, column: 1 }, to: { row: linhas.length + 1, column: cols.length } }; return w;
+  };
+  const D = 'dd/mm/yyyy', r = N.resumo(emps(), caixa()), es = emps().sort((a, b) => a.data.localeCompare(b.data)), p = N.previsao(es), nEtq = l => ETQ[N.etiqueta(l)][0];
+  const rs = wb.addWorksheet('Resumo', { views: [{ showGridLines: false }] }); rs.columns = [{ width: 34 }, { width: 20 }];
+  aba('Clientes', [['Cliente', 30], ['WhatsApp', 20], ['Situação', 18], ['Limite', 15, R], ['Já pagou', 15, R], ['Em atraso', 15, R], ['Falta receber', 16, R], ['Observações', 44]], clientes().map(c => { const f = fichaCli(c); return [c.nome, c.contato || '', nEtq(f.es), c.limite ? v(c.limite) : null, v(f.pago), v(f.atraso), v(f.deve), c.obs || '']; }));
+  aba('Empréstimos', [['Cliente', 30], ['Data', 13, D], ['Emprestado', 16, R], ['Juros', 14, R], ['Total', 16, R], ['Parcelas', 11], ['Recebido', 16, R], ['Desconto', 14, R], ['Falta', 16, R], ['Situação', 14]], es.map((e, i) => { const s = N.situacao(e), l = i + 2; return [nomeDe(e), dt(e.data), v(e.valor), v(e.juros || 0), { formula: `C${l}+D${l}`, result: v(s.total) }, e.parcelas.length, v(s.pago), v(s.desconto), { formula: `E${l}-G${l}-H${l}`, result: v(s.resta) }, s.estado]; }));
+  aba('Parcelas', [['Cliente', 30], ['Parcela', 11], ['Vencimento', 14, D], ['Valor', 15, R], ['Pago', 15, R], ['Falta', 15, R], ['Situação', 14]], es.flatMap(e => N.situacao(e).parcelas.map(q => [e, q])).sort((a, b) => a[1].venc.localeCompare(b[1].venc)).map(([e, q], i) => [nomeDe(e), `${q.i + 1} de ${e.parcelas.length}`, dt(q.venc), v(q.valor), v(q.pago), { formula: `D${i + 2}-E${i + 2}`, result: v(q.falta) }, { paga: 'paga', atrasada: 'atrasada', hoje: 'vence hoje' }[q.estado] || 'a vencer']));
+  aba('Pagamentos', [['Data', 13, D], ['Cliente', 30], ['Valor', 15, R], ['Desconto', 14, R], ['Forma', 16]], es.flatMap(e => (e.pagamentos || []).map(q => [q.data, nomeDe(e), v(q.valor), v(q.desconto || 0), q.forma || ''])).sort((a, b) => a[0].localeCompare(b[0])).map(l => [dt(l[0]), ...l.slice(1)]));
+  aba('Caixa', [['Data', 13, D], ['Movimento', 44], ['Valor', 16, R]], [...caixa().map(c => [c.data, c.desc || (c.tipo === 'entrada' ? 'Entrada' : 'Retirada'), v(c.tipo === 'entrada' ? c.valor : -c.valor)]), ...es.flatMap(e => [[e.data, 'Empréstimo para ' + nomeDe(e), -v(e.valor)], ...(e.pagamentos || []).map(q => [q.data, 'Pagamento de ' + nomeDe(e), v(q.valor)])])].sort((a, b) => a[0].localeCompare(b[0])).map(l => [dt(l[0]), l[1], l[2]]));
+  rs.addRow(['Ônix, controle de empréstimos']).font = { bold: true, size: 16 }; rs.addRow([(demo ? 'EXEMPLO, dados inventados. ' : '') + 'Posição em ' + dataBR(hoje())]); rs.addRow([]);
+  for (const [t, f, x] of [['Em caixa', 'SUM(Caixa!C:C)', r.caixa], ['Total emprestado', null, r.emprestado], ['Meu dinheiro', 'B4+B5', r.total], ['A receber', "SUM('Empréstimos'!I:I)", r.receber], ['Já recebi no total', 'SUM(Pagamentos!C:C)', r.recebido], ['Em atraso', 'SUM(Clientes!F:F)', r.atraso], ['Deve entrar em 30 dias', null, p.d30], ['Deve entrar em 60 dias', null, p.d60], ['Deve entrar em 90 dias', null, p.d90]]) { const l = rs.addRow([t, f ? { formula: f, result: v(x) } : v(x)]); l.height = 20; l.getCell(2).numFmt = R; l.getCell(2).font = { bold: true }; for (const c of [1, 2]) l.getCell(c).border = { bottom: { style: 'hair', color: { argb: 'FFBBBBBB' } } }; }
+  return new Blob([await wb.xlsx.writeBuffer()]);
+}
+function dadosIA() {
+  const cs = clientes().map(c => ({ c, f: fichaCli(c) })), r = N.resumo(emps(), caixa()), ix = new Map(cs.map((x, i) => [x.c.id, `[C${i + 1}]`]));
+  const dados = { hoje: dataBR(hoje()), meu_dinheiro: real(r.total), em_caixa: real(r.caixa), emprestado: real(r.emprestado), a_receber: real(r.receber), recebido_no_mes: real(r.mes), em_atraso: real(r.atraso), clientes: cs.slice(0, 150).map((x, i) => ({ codigo: `[C${i + 1}]`, falta: real(x.f.deve), atrasado: real(x.f.atraso), ja_pagou: real(x.f.pago) })), emprestimos: emps().sort((p, q) => q.data.localeCompare(p.data)).slice(0, 80).map(e => { const s = N.situacao(e); return { cliente: ix.get(e.cliente), data: dataBR(e.data), valor: real(e.valor), juros: real(e.juros), parcelas: e.parcelas.length, falta: real(s.resta), situacao: s.estado, pagamentos: (e.pagamentos || []).slice(-12).map(p => dataBR(p.data) + ' ' + real(p.valor)) }; }), proximas_parcelas: abertas().slice(0, 40).map(({ e, p }) => ({ cliente: ix.get(e.cliente), valor: real(p.falta), vencimento: dataBR(p.venc), situacao: quando(p) })) };
+  const pri = n => semAcento(n.split(/\s+/)[0]), re = n => new RegExp('(?<![\\p{L}\\d])' + n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\p{L}\\d])', 'giu');
+  const esconde = t => { cs.map((x, i) => [x.c.nome, i]).sort((p, q) => q[0].length - p[0].length).forEach(([n, i]) => t = t.replace(re(n), `[C${i + 1}]`)); cs.forEach((x, i) => { const p = pri(x.c.nome); if (p.length > 2 && !['dona', 'seu', 'dra'].includes(p) && cs.filter(y => pri(y.c.nome) === p).length === 1) t = t.replace(/[\p{L}]+/gu, w => semAcento(w) === p ? `[C${i + 1}]` : w); }); return t; };
+  return { cs, dados, esconde, mostra: t => t.trim().replace(/\[C(\d+)\]/g, (m, n) => cs[n - 1]?.c.nome || 'cliente') };
+}
+async function pergunta(q) {
+  const { dados, esconde, mostra } = dadosIA(), era = demo, cod = esconde(q);
+  perg = ''; pensando = true; papo.push({ de: 'eu', t: q, cod }); desenha();
+  try {
+    const ant = papo.slice(-9, -1).map(m => ({ role: m.de === 'eu' ? 'user' : 'assistant', content: m.cod }));
+    while (ant[0]?.role === 'assistant') ant.shift();
+    const regra = 'Você é a ajudante do Ônix, app de controle de empréstimos entre pessoas físicas no Brasil. Responda em português simples, curto e direto, em texto corrido, sem markdown. Pode conversar sobre qualquer assunto que a pessoa perguntar. Quando for sobre o dinheiro dela, use só os dados abaixo e diga quando a resposta não estiver neles. Refira-se aos clientes só pelo código exato, como [C1]. Você não altera nada no app. Não ajude a cobrar juros, taxas ou valores extras acima do teto legal (' + pct(N.TETO_MES) + ' ao mês), com qualquer nome, nem a ameaçar ou constranger quem deve.\n\nDados:\n' + JSON.stringify(dados);
+    const { text } = await sample([...ant, { role: 'user', content: regra + '\n\nPergunta: ' + cod }]);
+    if (era === demo) papo.push({ de: 'ia', t: mostra(text), cod: text.trim() });
+  } catch (e) { papo.pop(); perg = q; toast(e?.code === 'rate_limited' ? 'Muitos pedidos seguidos. Tente daqui a pouco.' : 'A IA não respondeu agora. Tente de novo.'); }
+  pensando = false; desenha(); $('#papo')?.lastElementChild?.scrollIntoView({ block: 'nearest' });
+}
+async function resumeIA() {
+  if (!emps().length) return toast('Lance um empréstimo primeiro.');
+  const { dados, mostra } = dadosIA(), era = demo;
+  pensando = true; desenha();
+  try {
+    const { text } = await sample('Você resume o controle de empréstimos de uma pessoa, em português do Brasil bem simples. Escreva de 3 a 5 frases curtas, em texto corrido, sem títulos, listas, markdown ou emojis. Diga como está o dinheiro, quem está em atraso e o que vence primeiro. Use só os números dados, sem fazer contas novas. Refira-se aos clientes só pelo código exato, como [C1]. Não sugira juros, multas, taxas nem formas de cobrança.\n\nDados:\n' + JSON.stringify(dados));
+    if (era === demo) textoIA = mostra(text);
+  } catch (e) { toast(e?.code === 'rate_limited' ? 'Muitos pedidos seguidos. Tente daqui a pouco.' : 'A IA não respondeu agora. O relatório funciona sem ela.'); }
+  pensando = false; desenha();
+}
+async function baixa(filename, fn) { try { await downloads.save({ filename, data: await fn() }); toast('Arquivo pronto.'); } catch (e) { if (e?.code !== 'declined') toast('Não deu para gerar o arquivo. Tente de novo.'); } }
+const arq = s => semAcento(s).replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'cliente';
+const anexosDe = d => d.k === 'emprestimo' ? [...(d.anexos || []), ...(d.pagamentos || []).flatMap(p => p.anexos || [])] : [];
+async function devolveAnexos(d, arqs) { // sobe de novo as imagens que não existem aqui
+  if (demo) return d; const tem = new Set([...real_.values()].flatMap(anexosDe).map(a => a.id));
+  const troca = async l => { const n = []; for (const a of l || []) { const m = !tem.has(a.id) && /^data:(image\/(?:png|jpeg|gif|webp)|application\/pdf);base64,([A-Za-z0-9+/=]+)$/.exec(arqs?.[a.id] || ''); if (m && assets) { const b = new Blob([Uint8Array.from(atob(m[2]), c => c.charCodeAt(0))], { type: m[1] }); n.push({ ...a, url: undefined, id: (await assets.upload(b, { type: m[1] })).id }); } else if (tem.has(a.id)) n.push(a); } return n; };
+  return d.k === 'emprestimo' ? { ...d, anexos: await troca(d.anexos), pagamentos: await Promise.all(d.pagamentos.map(async p => ({ ...p, anexos: await troca(p.anexos) }))) } : d;
+}
+async function restaura(f) {
+  let j; try { j = JSON.parse(await f.text()); } catch {} 
+  const din = x => Number.isSafeInteger(x) && x >= 0, txt = x => typeof x === 'string', ok = d => txt(d?.id) && /^[\w-]{1,64}$/.test(d.id) && d.id !== 'config' && (d.k === 'cliente' ? txt(d.nome) && (d.limite === undefined || din(d.limite)) : d.k === 'log' ? Array.isArray(d.itens) && d.itens.every(i => txt(i?.t) && txt(i?.x)) : d.k === 'nota' ? txt(d.titulo) && txt(d.numero) && N.dataOk(d.data) : d.k === 'caixa' ? din(d.valor) && N.dataOk(d.data) && ['entrada', 'saida'].includes(d.tipo) : d.k === 'emprestimo' && din(d.valor) && d.valor > 0 && N.dataOk(d.data) && N.dataOk(d.primeiro) && Number.isFinite(d.taxa) && Array.isArray(d.parcelas) && d.parcelas.length && d.parcelas.every(p => din(p.valor) && N.dataOk(p.venc)) && Array.isArray(d.pagamentos) && d.pagamentos.every(p => din(p.valor) && (p.desconto === undefined || din(p.desconto)) && N.dataOk(p.data) && txt(p.id)));
+  if (j?.app !== 'onix' || !Array.isArray(j.dados) || !j.dados.every(ok)) return toast('Este arquivo não é um backup do Ônix.');
+  confirma('Restaurar backup?', `O arquivo tem ${j.dados.length} registros. Eles entram no lugar dos que têm o mesmo código. O que foi criado depois do backup continua aqui.`, 'Restaurar', async () => { for (const d of j.dados) await grava(d.id, await devolveAnexos(d, j.arquivos)); reg('Restaurou um backup'); toast('Backup restaurado.'); });
+}
+
+// ---------- PIN ----------
+const hash = async (t, sal) => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(sal + '|' + t)))].map(b => b.toString(16).padStart(2, '0')).join('');
+let erros = 0, espera = 0, saiu = 0;
+let pinv = '';
+function tranca(modo = 'pin') {
+  if (dlg.open) { clearTimeout(indo); indo = 0; dlg.close(); } $('#app').hidden = true; main.innerHTML = ''; $('#pin').hidden = false; $('#pin').className = 'pronta'; pinv = '';
+  const box = $('#pinbox');
+  if (modo === 'pin') {
+    box.innerHTML = `<div id="tecpin"><p class="pt">${config.nome ? 'Oi, ' + esc(config.nome.split(' ')[0]) + '. Digite seu PIN' : 'Digite seu PIN'}</p><div class="bol" role="status" aria-label="Números digitados">${'<i></i>'.repeat(config.pin.n || 6)}</div><p class="err" role="alert"></p><div class="tecl">${['1', '2', '3', '4', '5', '6', '7', '8', '9', config.pin.n ? '' : 'OK', '0', '⌫'].map(k => k ? `<button data-a="pk" data-v="${k}" aria-label="${k === '⌫' ? 'Apagar' : k}">${k}</button>` : '<span></span>').join('')}</div><button class="lk" data-a="esqueci">Esqueci o PIN</button></div>`; return;
+  }
+  box.innerHTML = `<form id="fpin"><p class="pt">Digite a palavra de recuperação</p><input id="pal" type="password" autocomplete="off" aria-label="Palavra de recuperação"><p class="err" role="alert"></p><button class="btn">Entrar</button></form><button class="lk" data-a="voltaPin">Voltar</button>`;
+  $('#fpin').onsubmit = async ev => { ev.preventDefault(); const er = $('#fpin .err'), i = $('#pal'); if (!await confere(semAcento(i.value.trim()), 'r', er)) { i.value = ''; return; } try { await salvaConfig({ pin: null }); } catch (e) { return er.textContent = erroTxt(e); } toast('PIN desligado. Crie outro em Ajustes.'); mostra(); }; $('#pal').focus();
+}
+async function confere(v, qual, er) {
+  if (Date.now() < espera) { er.textContent = `Espere ${Math.ceil((espera - Date.now()) / 1000)} segundos.`; return false; }
+  if (!config.pin || await hash(v, config.pin.sal) === config.pin[qual]) { erros = 0; return true; }
+  if (++erros >= 5) { espera = Date.now() + 30000; erros = 0; } er.textContent = 'Não confere. Tente de novo.'; return false;
+}
+let conferindo = false;
+async function tecPin(k) {
+  const cx = $('#tecpin'); if (!cx || conferindo) return; const er = cx.querySelector('.err'), bs = [...cx.querySelectorAll('.bol i')], max = config.pin?.n || 6;
+  if (k === '⌫') pinv = pinv.slice(0, -1); else if (/^\d$/.test(k) && pinv.length < max) { pinv += k; er.textContent = ''; }
+  bs.forEach((b, i) => b.className = i < pinv.length ? 'on' : '');
+  if (k === 'OK' ? pinv.length >= 4 : /^\d$/.test(k) && config.pin?.n === pinv.length) { conferindo = true; const ok = await confere(pinv, 'h', er); conferindo = false; if (ok) { cx.classList.add('certo'); return setTimeout(mostra, calmo() ? 0 : 160); } pinv = ''; cx.classList.remove('treme'); void cx.offsetWidth; cx.classList.add('treme'); bs.forEach(b => b.className = ''); }
+}
+document.addEventListener('keydown', ev => { if ($('#tecpin') && !$('#pin').hidden) { if (/^\d$/.test(ev.key)) tecPin(ev.key); else if (ev.key === 'Backspace') tecPin('⌫'); else if (ev.key === 'Enter' && !ev.target.closest('button')) tecPin('OK'); } });
+function boasVindas() {
+  $('#pin').className = 'pronta'; $('#pinbox').innerHTML = `<div class="bv"><p class="pt">Quanto você emprestou, quem deve e quando recebe. Tudo em um lugar.</p><button class="btn" data-a="comecar">Começar</button><label class="btn sec arq">Tenho um backup<input type="file" id="fbv" accept=".json,application/json"></label><button class="lk" data-a="soExemplo">Ver com exemplos</button></div>`;
+}
+const viraReal = async m => { await salvaConfig({ real: true, ...m }); demo = false; };
+function mostra() {
+  const p = $('#pin'); $('#app').hidden = false; desenha(); anima('aba');
+  const fim = () => { p.hidden = true; p.className = ''; $('#pinbox').innerHTML = ''; }; if (calmo()) return fim(); p.className = 'pronta sai'; setTimeout(fim, 420);
+}
+document.addEventListener('visibilitychange', () => { if (document.hidden) saiu = Date.now(); else { if (config.pin && saiu && Date.now() - saiu > 120000) tranca(); else desenha(); } });
+
+// ---------- cliques ----------
+document.addEventListener('pointerdown', ev => { // onda que sai de onde o dedo tocou
+  const b = ev.target.closest('.btn,.chip,.arq,button.li,.in,.wa,.tile,#nav button,.atalhos button,.tec button,.tecl button,#olho'); if (!b || b.disabled || calmo()) return;
+  const r = b.getBoundingClientRect(), o = document.createElement('span'), d = Math.max(r.width, r.height) * 2.1; o.className = 'onda'; o.style.cssText = `width:${d}px;height:${d}px;left:${ev.clientX - r.left - d / 2}px;top:${ev.clientY - r.top - d / 2}px`;
+  b.append(o); setTimeout(() => o.remove(), 520); if (window.onixBase) navigator.vibrate?.(6);
+}, { passive: true });
+const acao = {
+  ir: d => { fecha(); ir(d.v); }, cli: d => ir('cliente', d.v), emp: d => ir('emprestimo', d.v), fecha: () => fecha(),
+  filtro: d => { filtro = d.v; document.querySelectorAll('[data-a=filtro]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === filtro)); pintaLista(); },
+  novo: () => abre(`<div class="cx"><h2>O que você quer lançar?</h2>${[['pagar', 'Pagamento recebido', 'Alguém te pagou, tudo ou uma parte', 'M12 4v14M6 12l6 6 6-6M5 21h14'], ['novoEmp', 'Novo empréstimo', 'Você entregou dinheiro para alguém', 'M12 20V6M6 12l6-6 6 6M5 3h14'], ['novoCli', 'Novo cliente', 'Só o cadastro, sem empréstimo', ic.clientes], ['novoCaixa', 'Entrada ou retirada', 'Dinheiro que você colocou ou tirou', ic.caixa]].map(([a, t, d, i]) => `<button class="li seta" data-a="${a}"><span class="av"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${i}"/></svg></span><span><b>${t}</b><small>${d}</small></span></button>`).join('')}<div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn sec" data-a="fecha">Fechar</button></div></div>`),
+  mais: () => abre(`<div class="cx"><h2>Mais</h2><div class="tiles">${[['relatorio', 'Relatório'], ['emprestimos', 'Empréstimos'], ['caixa', 'Caixa'], ['simulador', 'Simulador'], ['notas', 'Anotações'], ['historico', 'Alterações'], ['ajustes', 'Ajustes']].map(([a, t]) => `<button class="tile" data-a="ir" data-v="${a}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ic[a]}"/></svg>${t}</button>`).join('')}</div><div class="row" style="justify-content:flex-end;margin-top:14px"><button class="btn sec" data-a="fecha">Fechar</button></div></div>`),
+  abreCalc: (d, b) => { calcAberta = !calcAberta; b.setAttribute('aria-expanded', calcAberta); b.nextElementSibling.hidden = !calcAberta; },
+  tec: (d, b) => { tecla(d.v); const v = b.closest('.calc').querySelector('.vis'); v.innerHTML = `<small>${esc(calc.conta)}&nbsp;</small><b>${esc(visor(calc.n))}</b>`; },
+  zapDemo: () => toast('Este cliente é inventado. Nos seus dados, o botão abre a conversa.'),
+  novoCli: () => jan.cliente(), editCli: d => jan.cliente(d.v), novoEmp: d => jan.emprestimo(null, d.c), editEmp: d => jan.emprestimo(d.v), pagar: d => jan.pagamento(d.e), novoCaixa: () => jan.caixa(), verCaixa: d => jan.caixa(d.v), verPg: d => jan.pg(d.e, d.v),
+  quitar: d => jan.quitar(d.v), poeV: d => { $('#p-valor').value = d.v; }, teto: d => { const i = $('#k-rec'); i.value = (d.v / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 }); recalcula(i.form); if (i.form.id === 'fsim') guardaSim(); },
+  usarSim: () => { const { erro, c } = leCalc($('#fsim')); if (!erro && !c.passou) jan.emprestimo(null, null, Object.fromEntries(new FormData($('#fsim')))); },
+  delCli: d => confirma('Apagar cliente?', 'O cadastro some de vez.', 'Apagar', async () => { const nm = pega(d.v)?.nome; await apaga(d.v); reg('Apagou o cliente ' + nm); ir('clientes'); }),
+  nota: d => jan.nota(d.v), delNota: d => confirma('Apagar anotação?', 'Ela some de vez.', 'Apagar', () => apaga(d.v)),
+  delCaixa: d => confirma('Apagar movimentação?', 'O saldo do caixa será recalculado.', 'Apagar', async () => { const c = pega(d.v); await apaga(d.v); reg(`Apagou do caixa: ${c.tipo === 'entrada' ? 'entrada' : 'retirada'} de ${N.real(c.valor)}`); }),
+  delEmp: d => { const e = pega(d.v), as = [...(e.anexos || []), ...(e.pagamentos || []).flatMap(p => p.anexos || [])]; confirma('Apagar empréstimo?', `Somem as parcelas, ${e.pagamentos?.length || 0} pagamento(s) e ${as.length} anexo(s). Não dá para desfazer.`, 'Apagar', async () => { const nm = nomeDe(e); await apaga(d.v); reg(`Apagou o empréstimo de ${N.real(e.valor)} de ${nm}`); if (!demo && assets) for (const a of as) assets.delete(a.id).catch(() => {}); ir('emprestimos'); }); },
+  delPg: d => confirma('Apagar pagamento?', 'O valor volta a ficar em aberto e os comprovantes dele somem.', 'Apagar', async () => { const e = pega(d.e), p = e.pagamentos.find(x => x.id === d.v); await grava(d.e, { ...e, pagamentos: e.pagamentos.filter(x => x.id !== d.v) }); reg(`Apagou o pagamento de ${N.real(p.valor)} de ${nomeDe(e)}, feito em ${dataBR(p.data)}`); if (!demo && assets) for (const a of p?.anexos || []) assets.delete(a.id).catch(() => {}); }),
+  verAnx: d => { const e = pega(d.e), l = d.p ? e.pagamentos.find(p => p.id === d.p)?.anexos : e.anexos, a = l?.find(x => x.id === d.v); if (!a) return; abre(`<div class="cx"><h2 style="overflow-wrap:anywhere">${esc(a.nome)}</h2>${a.tipo === 'pdf' ? window.onixBase || demo ? '<button class="btn sec" id="abreA">Abrir o PDF</button>' : `<p><a href="${esc(urlAnx(a))}" target="_blank" rel="noopener">Abrir o PDF</a></p>` : `<img alt="${esc(a.nome)}" src="${esc(urlAnx(a))}" style="width:100%;border-radius:8px">`}<div class="row" style="margin-top:16px"><button class="btn per" id="tiraA">Apagar anexo</button><button class="btn sec" data-a="${d.p ? 'verPg' : 'fecha'}" data-e="${esc(d.e)}" data-v="${esc(d.p)}">Voltar</button></div></div>`); if ($('#abreA')) $('#abreA').onclick = () => downloads ? baixa(arq(a.nome.replace(/\.pdf$/i, '')) + '.pdf', async () => (await fetch(urlAnx(a))).blob()) : toast('Não dá para abrir nesta tela.'); $('#tiraA').onclick = () => confirma('Apagar anexo?', 'O arquivo some de vez.', 'Apagar', async () => { await grava(d.e, comAnexos(pega(d.e), d.p, x => x.filter(y => y.id !== a.id))); reg(`Apagou o anexo ${a.nome} de ${nomeDe(pega(d.e))}`); if (!demo && assets) assets.delete(a.id).catch(() => {}); }); },
+  recibo: d => { const e = pega(d.e), p = e.pagamentos.find(x => x.id === d.v); baixa(`recibo-${arq(nomeDe(e))}-${p.data}.pdf`, () => pdfRecibo(e, p)); },
+  relPdf: () => baixa(`relatorio-onix-${hoje()}.pdf`, pdfRelatorio), ia: resumeIA, perg: d => { if (!pensando) pergunta(d.v); },
+  avisos: async () => { try { const a = onixBase.avisos; if (a.ligado()) await a.desliga(); else if (await a.liga()) toast('Avisos ligados.'); else toast('Libere as notificações do Ônix nas configurações do celular.'); avisa(); desenha(); } catch { toast('Não deu para mudar os avisos.'); } },
+  relXls: () => baixa(`onix-planilha-${hoje()}.xlsx`, planilha),
+  tema: d => { local.poe('onix-tema', d.v); poeTema(d.v); desenha(); }, olho: () => { oculto = !oculto; local.poe('onix-oculto', oculto ? '1' : '0'); pintaOlho(); desenha(); },
+  backup: () => baixa(`onix-backup-${hoje()}.json`, async () => {
+    const dados = [...base().values()].filter(d => d.k !== 'config'), arquivos = {}; toast('Preparando o backup…');
+    for (const a of dados.flatMap(anexosDe)) try { const b = await (await fetch(urlAnx(a))).blob(); if (/^(image\/(png|jpeg|gif|webp)|application\/pdf)$/.test(b.type)) arquivos[a.id] = await new Promise((ok, no) => { const l = new FileReader(); l.onload = () => ok(l.result); l.onerror = no; l.readAsDataURL(b); }); } catch {}
+    return JSON.stringify({ app: 'onix', versao: 2, criado: hoje(), exemplo: demo, dados, arquivos });
+  }),
+  usarReal: async () => { if (!col) return toast('Não consegui acessar seus dados nesta tela.'); try { await viraReal(); textoIA = ''; papo = []; perg = ''; ir('inicio'); toast('Pronto. Agora é com os seus dados.'); } catch (e) { toast(erroTxt(e)); } },
+  verDemo: () => { exemplos(); demo = true; textoIA = ''; papo = []; perg = ''; ir('inicio'); },
+  poePin: () => { if (!col) return toast('O PIN precisa do app aberto na sua conta.'); abre(`<form data-f="pin"><h2>Criar PIN</h2><p class="soft" style="margin-bottom:14px">Um código para abrir o app. Você pode pular e criar depois, em Ajustes.</p><label class="f">PIN de 4 a 6 números<input id="n-pin" name="p" type="password" inputmode="numeric" pattern="[0-9]{4,6}" maxlength="6" required autocomplete="off"></label><label class="f">Repita o PIN<input id="n-pin2" name="q" type="password" inputmode="numeric" maxlength="6" required autocomplete="off"></label><label class="f">Palavra de recuperação<input id="n-pinr" name="r" required minlength="4" maxlength="60" autocomplete="off" placeholder="Para entrar se esquecer o PIN"></label>${pes('Ligar PIN').replace('Cancelar', 'Agora não')}</form>`); },
+  tiraPin: () => confirma('Desligar o PIN?', 'O app vai abrir direto, sem pedir código.', 'Desligar', () => salvaConfig({ pin: null })),
+  pk: d => tecPin(d.v), soExemplo: () => mostra(),
+  comecar: () => { $('#pinbox').innerHTML = `<form id="fnomei" class="bv"><p class="pt">Como você se chama?</p><input id="nomei" maxlength="80" autocomplete="name" aria-label="Seu nome" placeholder="Seu nome"><p class="nt">Aparece nos recibos. Dá para mudar depois.</p><p class="err" role="alert"></p><button class="btn">Continuar</button></form>`; $('#nomei').focus(); },
+  esqueci: () => tranca('pal'), voltaPin: () => tranca()
+};
+salva.pin = async (f, v) => { if (!/^\d{4,6}$/.test(v.p)) throw 'Use de 4 a 6 números.'; if (v.p !== v.q) throw 'Os dois PINs não são iguais.'; const r = semAcento(v.r.trim()); if (r.length < 4) throw 'A palavra precisa de pelo menos 4 letras.'; const sal = novoId(); await salvaConfig({ pin: { sal, n: v.p.length, h: await hash(v.p, sal), r: await hash(r, sal) } }); toast('PIN ligado.'); };
+document.addEventListener('click', ev => { const b = ev.target.closest('[data-a]'); if (b && ['ir', 'cli', 'emp'].includes(b.dataset.a) && !calmo()) setTimeout(() => acao[b.dataset.a](b.dataset, b), 90); else if (b) acao[b.dataset.a]?.(b.dataset, b); else if (ev.target === dlg) { const r = dlg.getBoundingClientRect(); if (ev.clientY < r.top || ev.clientY > r.bottom || ev.clientX < r.left || ev.clientX > r.right) if (!dlg.querySelector('form')) fecha(); } });
+document.addEventListener('submit', async ev => {
+  const f = ev.target; if (f.id === 'fpin') return; ev.preventDefault();
+  if (f.id === 'fnomei') { try { await viraReal({ nome: $('#nomei').value.trim() }); tela = 'inicio'; mostra(); setTimeout(() => { if (!dlg.open && !config.pin) acao.poePin(); }, 700); } catch (e) { f.querySelector('.err').textContent = erroTxt(e); } return; } if (f.id === 'fsim') return; if (f.id === 'fia') { const q = $('#perg').value.trim(); if (q && !pensando) { document.activeElement.blur(); pergunta(q); } return; }
+  if (f.id === 'fnome') { const v = $('#nome').value.trim(); document.activeElement.blur(); try { await salvaConfig({ nome: v }); toast('Nome salvo.'); } catch (e) { toast(erroTxt(e)); } return; }
+  const b = f.querySelector('.btn:not([type=button])'), er = f.querySelector('.err'); if (b.disabled) return; b.disabled = true; er.textContent = '';
+  try { await salva[f.dataset.f](f, Object.fromEntries(new FormData(f)), f.dataset.id); fecha(); } catch (e) { er.textContent = typeof e === 'string' ? e : erroTxt(e); er.scrollIntoView({ block: 'nearest' }); } finally { b.disabled = false; }
+});
+const guardaSim = () => { sim = Object.fromEntries(new FormData($('#fsim'))); };
+document.addEventListener('input', ev => {
+  const t = ev.target; if (t.id === 'perg') { perg = t.value; return; }
+  if (t.id === 'busca') { busca = t.value; return pintaLista(); }
+  if (t.form?.hasAttribute('data-calc')) { delete t.form.dataset.ciente; if (t.name === 'data' && N.dataOk(t.value)) t.form.primeiro.value = N.somaMeses(t.value, 1); recalcula(t.form); if (t.form.id === 'fsim') guardaSim(); }
+});
+document.addEventListener('change', ev => { const t = ev.target; if (t.id === 'p-emp') chipsPg(); else if (t.id === 'k-cli') { $('#k-novo').hidden = t.value !== 'novo'; if (t.value === 'novo') $('#k-nome').focus(); } else if (t.matches('[data-anx]') && t.files.length) anexa(t); else if (t.id === 'fbv' && t.files[0]) { const f = t.files[0]; viraReal().then(() => { tela = 'inicio'; mostra(); restaura(f); }).catch(e => toast(erroTxt(e))); } else if (t.id === 'fback' && t.files[0]) { const f = t.files[0]; restaura(f); t.value = ''; } });
+
+// ---------- início ----------
+const avisa = () => { if (!window.onixBase?.avisos || demo) return; const m = new Map(); for (const x of abertas()) if (x.p.dias >= 0) m.set(x.p.venc, (m.get(x.p.venc) || 0) + 1); onixBase.avisos.agenda([...m].map(([data, n]) => ({ data, n }))); };
+const hot = window.claude?.hot;
+hot?.snapshot?.(() => ({ papo, perg, textoIA, tela, alvo, busca, filtro, sim, demo, janela, campos: janela && ['cliente', 'emprestimo', 'pagamento', 'caixa', 'nota'].includes(janela[0]) ? [...dlg.querySelectorAll('input,select,textarea')].filter(e => e.type !== 'file').map(e => [e.id, e.value]) : null }));
+async function comeca(volta = {}) {
+  pintaOlho(); exemplos(); let pronto = false, reab = false; papo = volta.papo || []; perg = volta.perg || ''; textoIA = volta.textoIA || '';
+  const reabre = () => { if (reab || $('#app').hidden) return; reab = true; if (volta.janela && jan[volta.janela[0]]) try { jan[volta.janela[0]](...volta.janela.slice(1)); volta.campos?.forEach(([i, v]) => { const e = document.getElementById(i); if (e) e.value = v; }); const c = dlg.querySelector('[data-calc]'); if (c) recalcula(c); const kn = $('#k-novo'); if (kn) kn.hidden = $('#k-cli').value !== 'novo'; } catch {} };
+  const t0 = performance.now(), entra = () => { if (pronto) return desenha(); pronto = true; setTimeout(entra_, calmo() ? 0 : Math.max(0, 1150 - (performance.now() - t0))); };
+  const entra_ = () => { if (telas[volta.tela]) { ({ tela, alvo, busca = '', filtro = 'todos', sim } = volta); } config.pin ? tranca() : col && !config.real && volta.demo === undefined ? boasVindas() : (mostra(), reabre()); if (window.onixBase) history.replaceState({ tela, alvo }, ''); };
+  const lento = setTimeout(() => { if (!pronto) $('#pinbox').innerHTML = '<p class="pt">Ainda buscando seus dados. Confira a internet.</p>'; }, 10000);
+  const usa = window.claude?.use ? n => claude.use(n) : window.onixBase ? n => onixBase.use(n) : null;
+  if (!usa) { clearTimeout(lento); motivo = 'Exemplo com clientes inventados. Abra no Claude para salvar os seus.'; return entra(); }
+  const [db, user, a, d, ia] = await Promise.all(['db', 'user', 'assets', 'downloads', 'sample'].map(n => usa(n).catch(() => null)));
+  assets = a; downloads = d; sample = ia; const uid = db && await user?.id?.();
+  if (!uid) { clearTimeout(lento); motivo = 'Exemplo com clientes inventados. Entre na sua conta do Claude para salvar os seus.'; return entra(); }
+  col = db.collection('data/users/' + uid);
+  col.onSnapshot(s => {
+    real_ = new Map(s.docs.map(x => [x.id, { ...x.data(), id: x.id }]));
+    const c = real_.get('config');
+    if (!pronto && s.metadata.fromCache && !c) return; // espera a resposta certa antes de decidir PIN e exemplos
+    config = c ? { ...c } : {}; delete config.id; clearTimeout(lento); motivo = ''; avisa();
+    if (!pronto) demo = volta.demo ?? !config.real;
+    entra();
+  }, e => { clearTimeout(lento); motivo = 'Sem conexão com os seus dados. Recarregue a página antes de lançar algo.'; if (!pronto) $('#pinbox').innerHTML = '<p class="pt">Não consegui abrir seus dados. Recarregue a página.</p>'; else pintaAviso(); });
+}
+hot?.ready ? hot.ready(d => comeca(d || {})) : comeca(hot?.data ?? {});
+}
