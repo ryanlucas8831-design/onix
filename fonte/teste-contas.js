@@ -1,5 +1,6 @@
 const N=require('./nucleo.js'),a=require('assert');
 a.equal(N.lerDinheiro('1.234,56'),123456);a.equal(N.lerDinheiro('1500'),150000);a.equal(N.lerDinheiro('R$ 1.500'),150000);a.equal(N.lerDinheiro('12.5'),1250);a(isNaN(N.lerDinheiro('abc')));a(isNaN(N.lerTaxa('1.2.3')));a(N.lerTaxa('-5')<0);
+{const c=N.calcular({valor:100000,taxa:15,modo:'total',n:1,freq:'mensal',data:'2026-12-22',primeiro:'2027-01-22'});a.equal(c.juros,15000);a.equal(c.total,115000);const z=N.calcular({valor:100000,taxa:0,modo:'total',n:1,freq:'mensal',data:'2026-12-22',primeiro:'2027-01-22'});a.equal(z.juros,0);a.equal(z.total,100000);const cem=N.calcular({valor:100000,taxa:100,modo:'total',n:1,freq:'mensal',data:'2026-12-22',primeiro:'2027-01-22'});a.equal(cem.juros,100000);a.equal(cem.total,200000);a(cem.passou)}
 a.equal(N.somaMeses('2027-01-31',1),'2027-02-28');a.equal(N.somaMeses('2026-12-22',1),'2027-01-22');a.equal(N.somaMeses('2026-11-30',3),'2027-02-28');
 let c=N.calcular({valor:100000,taxa:0,modo:'total',n:3,freq:'mensal',data:'2026-12-22',primeiro:'2027-01-22'});
 a.deepEqual(c.parcelas.map(p=>p.valor),[33333,33333,33334]);a(!c.passou);

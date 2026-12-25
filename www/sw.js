@@ -1,5 +1,5 @@
 // Deixa o app abrir sem internet. Cada versão nova troca o pacote inteiro.
-const V = 'onix-b9e0766458';
+const V = 'onix-820755e111';
 const A = ['./', 'app.js', 'nucleo.js', 'base.js', 'manifest.webmanifest', 'libs/capacitor.js', 'libs/fonte.woff2', 'libs/jspdf.umd.min.js', 'libs/exceljs.min.js', 'icones/icone.svg', 'icones/icone-192.png', 'icones/icone-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(A.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x.startsWith('onix-') && x !== V).map(x => caches.delete(x)))).then(() => self.clients.claim())));
