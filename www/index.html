@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icones/icone.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="icones/icone-180.png">
 <meta name="theme-color" content="#0c0c0e"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-title" content="Ônix">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data:; object-src 'none'; base-uri 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' https://apis.google.com; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self'; connect-src 'self' blob: data: https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com; frame-src https://*.firebaseapp.com; object-src 'none'; base-uri 'none'">
 <style>@font-face{font-family:"Schibsted Grotesk";src:url(libs/fonte.woff2) format("woff2");font-weight:400 900;font-display:swap}</style>
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#f1f1ef,#0b0b0c);--sup:light-dark(#fff,#18191b);--ink:light-dark(#111213,#f1f1ee);--soft:light-dark(#5d6063,#a3a5a6);--line:light-dark(#ebebe8,#2a2b2d);--fill:light-dark(#e6e6e2,#27282b);--onix:#0c0c0e;--ok:light-dark(#14794a,#5cc791);--mau:light-dark(#b3261e,#ff8a7d);--btn:light-dark(#111213,#f1f1ee);--btnt:light-dark(#fff,#111213)}
@@ -102,12 +102,19 @@ dialog[open]{animation:sobe .3s cubic-bezier(.2,.9,.3,1)}dialog::backdrop{animat
 #pin .pt{color:#d2d1cc;font-size:17px;margin:10px auto 24px;max-width:28ch}#pin .nt{color:#a9a8a3;font-size:14px;margin-bottom:18px}#pin input:not([type=file]){font-size:18px;letter-spacing:0;text-align:center;margin:0 0 12px;border-radius:12px;min-height:52px}#pin .btn{background:linear-gradient(#fff,#d9d9d3);color:#0c0c0e;width:100%;min-height:52px;box-shadow:inset 0 1px 0 #fff,0 10px 24px -8px #000}#pin .btn.sec{background:linear-gradient(#303136,#222226);color:#f4f3ef;box-shadow:inset 0 0 0 1px #ffffff24;margin-top:10px}#pin .lk{display:inline-block;margin-top:12px;padding:0 12px;text-underline-offset:4px}#pin .err{min-height:24px;margin:0 0 8px}#pin .err:empty{display:block}
 .bol{display:flex;justify-content:center;gap:16px;margin-bottom:12px}.bol i{width:14px;height:14px;border-radius:50%;box-shadow:inset 0 0 0 1.5px #8a8a8e;transition:transform .18s cubic-bezier(.3,1.8,.6,1),background .15s}.bol .on{background:#f4f3ef;box-shadow:none;transform:scale(1.15)}.certo .bol i{background:#5cc791;box-shadow:none}.tecl{display:grid;grid-template-columns:repeat(3,76px);justify-content:center;gap:12px 20px}.tecl button{width:76px;height:76px;border-radius:50%;background:linear-gradient(#2e2e33,#1d1d21);box-shadow:inset 0 0 0 1px #ffffff17;font-size:27px;font-weight:500}.tecl [data-v=OK]{font-size:18px}.treme{animation:treme .38s!important}@keyframes treme{20%,60%{transform:translateX(-9px)}40%,80%{transform:translateX(9px)}}
 @media(max-height:680px){.gema{width:60px;height:60px}#pin .nome{font-size:30px;margin-top:8px}.tecl button{width:64px;height:64px}.tecl{grid-template-columns:repeat(3,64px);gap:9px 20px}#pin .pt{margin-bottom:16px}}
+main a:not(.btn,.wa),dialog a:not(.btn,.wa){color:inherit;text-underline-offset:3px}
+#toast button{margin-left:14px;font-weight:700;color:#7fdcab;min-height:32px;padding:0 4px}
+.qr{display:block;width:min(248px,100%);margin:14px auto 10px;border-radius:12px}#px textarea{min-height:0;font-size:13px;line-height:1.4;word-break:break-all;margin-top:10px}
+.lemb{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;justify-content:space-between;margin-bottom:8px}.lemb p{flex:1 1 260px}
+.ou{text-align:center;color:var(--soft);font-size:14px;margin:12px 0}#pin .ou{color:#a9a8a3}.fc .btn{width:100%;margin-top:8px}.fc input{margin-bottom:10px}.fc .nt{font-size:14px;color:var(--soft);margin:8px 0}.fc h2{margin-bottom:14px}#pin a{color:#d2d1cc}#pin label.lk{cursor:pointer;line-height:44px;text-decoration:underline;color:#bdbcb6}#pin .bv .btn+.btn{margin-top:10px}#pin .bv .err{margin:4px 0 0;min-height:0}#pin .bv .err:empty{display:none}
 </style>
 <div id="pin"><div class="cx"><svg class="gema" viewBox="0 0 28 28" aria-hidden="true"><g><path class="f" d="M8 2L2 10h12z" fill="#3a3a41"/><path class="f" d="M8 2h12l-6 8z" fill="#55555e"/><path class="f" d="M20 2l6 8H14z" fill="#2b2b31"/><path class="f" d="M2 10h12v16z" fill="#202025"/><path class="f" d="M26 10H14v16z" fill="#141417"/></g><path class="t" pathLength="1" d="M8 2h12l6 8-12 16L2 10z"/><path class="t" pathLength="1" d="M2 10h24M8 2l6 8 6-8M14 10v16"/></svg><h1 class="nome">Ônix</h1><div id="pinbox"></div></div></div>
 <dialog id="dlg" aria-label="Janela"></dialog>
 <div id="toast" role="status" hidden></div>
 <script src="libs/capacitor.js"></script>
 <script src="base.js"></script>
+<script src="firebase-config.js"></script>
+<script src="nuvem.js"></script>
 <script src="nucleo.js"></script>
 <script src="app.js"></script>
 </body></html>

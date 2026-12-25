@@ -60,8 +60,8 @@ jobs:
         if: steps.chave.outputs.tem == 'sim'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.0.${{ github.run_number }}
-          name: Ônix 2.0.${{ github.run_number }}
+          tag_name: v2.1.${{ github.run_number }}
+          name: Ônix 2.1.${{ github.run_number }}
           body: "No celular Android: baixe o Onix.apk e toque nele para instalar. A versão nova instala por cima da antiga e mantém os dados."
           files: Onix.apk
           make_latest: true

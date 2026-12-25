@@ -39,5 +39,6 @@
     P('App').addListener('backButton', ({ canGoBack }) => canGoBack ? history.back() : P('App').minimizeApp());
   } else if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
   navigator.storage?.persist?.().catch(() => {});
-  window.onixBase = { nativo, avisos, url: i => urls.get(i) || '', use: async n => ({ db, assets, downloads, user: { id: async () => 'aparelho' } })[n] || null };
+  const zera = async () => { await faz('docs', 'readwrite', s => s.clear()); await faz('arquivos', 'readwrite', s => s.clear()); await avisos?.desliga?.().catch(() => {}); canal?.postMessage(1); };
+  window.onixBase = { nativo, avisos, zera, loja: { faz, tudo, urls, id }, url: i => urls.get(i) || '', use: async n => ({ db, assets, downloads, user: { id: async () => 'aparelho' } })[n] || null };
 })();

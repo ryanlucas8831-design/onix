@@ -7,7 +7,9 @@ Controle de empréstimos: clientes, parcelas, vencimentos, pagamentos, recibos e
 
 ## Onde ficam os dados
 
-Só no aparelho de quem usa. Nada é enviado para este repositório nem para um servidor. Trocar de aparelho é pelo backup, em Ajustes.
+Sem conta, só no aparelho. Com conta, no Firebase, e cada pessoa só acessa o que é seu (`firestore.rules`). Nada é enviado para este repositório.
+
+O login só aparece depois de preencher `www/firebase-config.js`. A biblioteca `www/libs/firebase.js` é gerada a partir de `ferramentas/firebase-entrada.js` com o esbuild.
 
 ## Pastas
 

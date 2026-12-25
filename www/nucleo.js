@@ -78,6 +78,31 @@ const Nucleo = (() => {
     return { valor, desconto: s.resta - valor, resta: s.resta };
   }
 
+  // Renegociar: o que já foi pago fica como está, e o que falta vira parcelas novas. A dívida não aumenta.
+  function renegociar(e, { n, freq, primeiro }, hj = hoje()) {
+    const s = situacao(e, hj), vs = vencimentos(primeiro, n, freq), novas = dividir(s.resta, n).map((valor, i) => ({ venc: vs[i], valor }));
+    const parcelas = [...s.parcelas.filter(p => p.pago).map(p => ({ venc: p.venc, valor: p.pago })), ...novas];
+    return { novas, parcelas, passou: e.juros > 0 && vp(parcelas, e.data, TETO_MES) > e.valor };
+  }
+
+  // Pix copia e cola (padrão BR Code do Banco Central).
+  const tlv = (id, v) => id + String(v.length).padStart(2, '0') + v;
+  function crc16(t) { let c = 0xFFFF; for (let i = 0; i < t.length; i++) { c ^= t.charCodeAt(i) << 8; for (let k = 0; k < 8; k++) c = c & 0x8000 ? (c << 1 ^ 0x1021) & 0xFFFF : c << 1 & 0xFFFF; } return c.toString(16).toUpperCase().padStart(4, '0'); }
+  const simples = (t, max) => String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^A-Za-z0-9 .-]/g, '').replace(/\s+/g, ' ').trim().slice(0, max).trim();
+  const dv = (d, p) => { const r = d.reduce((s, x, i) => s + x * p[i], 0) % 11; return r < 2 ? 0 : 11 - r; };
+  function chavePix(tipo, v) { // devolve a chave pronta ou '' se não for válida
+    v = String(v || '').trim();
+    if (tipo === 'cpf') { const d = [...v.replace(/\D/g, '')].map(Number); return d.length === 11 && !d.every(x => x === d[0]) && dv(d.slice(0, 9), [10, 9, 8, 7, 6, 5, 4, 3, 2]) === d[9] && dv(d.slice(0, 10), [11, 10, 9, 8, 7, 6, 5, 4, 3, 2]) === d[10] ? d.join('') : ''; }
+    if (tipo === 'cnpj') { const t = v.replace(/[^0-9A-Za-z]/g, '').toUpperCase(); if (!/^[0-9A-Z]{12}\d\d$/.test(t) || /^(.)\1+$/.test(t)) return ''; const d = [...t].map(c => c.charCodeAt(0) - 48), p = [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]; return dv(d.slice(0, 12), p.slice(1)) === d[12] && dv(d.slice(0, 13), p) === d[13] ? t : ''; }
+    if (tipo === 'celular') { let d = v.replace(/\D/g, ''); if (d.length === 13 && d.startsWith('55')) d = d.slice(2); return /^[1-9]\d9\d{8}$/.test(d) ? '+55' + d : ''; }
+    if (tipo === 'email') return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) && v.length <= 77 ? v.toLowerCase() : '';
+    return /^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(v) ? v.toLowerCase() : '';
+  }
+  function pix({ chave, nome, cidade, valor }) {
+    const t = '000201' + tlv('26', tlv('00', 'br.gov.bcb.pix') + tlv('01', chave)) + '520400005303986' + tlv('54', (valor / 100).toFixed(2)) + '5802BR' + tlv('59', simples(nome, 25) || 'RECEBEDOR') + tlv('60', simples(cidade, 15) || 'BRASIL') + tlv('62', tlv('05', '***')) + '6304';
+    return t + crc16(t);
+  }
+
   // Etiqueta: compara o dia em que cada parcela ficou paga com o vencimento.
   function etiqueta(emps, hj = hoje()) {
     let avaliadas = 0, tarde = 0, devendo = false;
@@ -112,6 +137,6 @@ const Nucleo = (() => {
     r.total = r.caixa + r.emprestado;
     return r;
   }
-  return { TETO_MES, REF_TETO, hoje, dias, somaDias, somaMeses, dataBR, dataOk, lerNumero, lerDinheiro, lerTaxa, real, pct, calcular, situacao, resumo, quitacao, etiqueta, previsao, meses };
+  return { TETO_MES, REF_TETO, hoje, dias, somaDias, somaMeses, dataBR, dataOk, lerNumero, lerDinheiro, lerTaxa, real, pct, calcular, situacao, resumo, quitacao, renegociar, chavePix, pix, etiqueta, previsao, meses };
 })();
 if (typeof module !== 'undefined') module.exports = Nucleo;
