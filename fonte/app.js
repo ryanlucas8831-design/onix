@@ -182,16 +182,50 @@ const telas = {
     <section class="sec"><h2>PIN de abertura</h2><p class="soft">${config.pin ? 'O PIN está ligado. O app pede o código ao abrir e depois de 2 minutos fora da tela.' : 'Pede um código ao abrir. Protege de curiosos com o seu aparelho na mão.'}</p><div class="chips"><button class="btn sec" data-a="${config.pin ? 'tiraPin' : 'poePin'}">${config.pin ? 'Desligar PIN' : 'Criar PIN'}</button></div></section></section>
     <section><h2>Backup</h2><p class="soft">Baixa uma cópia com clientes, empréstimos, pagamentos, caixa e anotações. As imagens anexadas vão junto.${window.onixBase ? conta()?.usuario() ? ' Seus dados estão na sua conta, mas ter uma cópia sua nunca é demais.' : ' <b>Seus dados ficam só neste aparelho</b>, então baixe um backup toda semana.' : ''}</p><div class="chips">${downloads ? '<button class="btn sec" data-a="backup">Baixar backup</button>' : '<p class="soft">O download não está disponível nesta tela.</p>'}<label class="arq">Restaurar backup<input type="file" id="fback" accept=".json,application/json"></label></div>
     <section class="sec"><h2>Limite de juros</h2><p class="soft">Entre pessoas físicas, a lei permite até ${pct(N.TETO_MES)} ao mês, o dobro da taxa legal de ${N.REF_TETO}. O app usa esse limite em "Quanto vou receber".</p></section>
+    <section class="sec"><h2>Tour pelo app</h2><p class="soft">Um passeio rápido mostrando para que serve cada parte.</p><div class="chips"><button class="btn sec" data-a="tour">Ver o tour</button></div></section>
     <section class="sec"><h2>Exemplos</h2><p class="soft">${demo ? 'Você está vendo dados inventados.' : 'Veja o app com dados inventados, sem mexer nos seus.'}</p><div class="chips"><button class="btn sec" data-a="${demo ? 'usarReal' : 'verDemo'}">${demo ? 'Usar meus dados' : 'Ver exemplos'}</button></div></section>
     ${window.onixBase ? `<section class="sec"><h2>Privacidade</h2><p><a href="privacidade.html">Política de privacidade</a><br><a href="termos.html">Termos de uso</a></p>${!conta()?.usuario() && !demo ? '<div class="chips"><button class="btn per" data-a="apagaTudo">Apagar tudo deste aparelho</button></div>' : ''}</section>` : ''}</section></div>`
 };
 // ---------- conta ----------
 const conta = () => window.onixBase?.conta;
+// ---------- tour ----------
+const passeio = $('#tour'); let passo = 0, passos = [], tourVisto = false;
+const alvoDe = s => [...document.querySelectorAll(s || 'x')].find(e => e.offsetParent !== null || getComputedStyle(e).position === 'fixed' && e.offsetWidth);
+function abreTour() {
+  if (passeio.open || dlg.open || $('#app').hidden || tela !== 'inicio') return; tourVisto = true; local.poe('onix-tour', '1'); passo = 0; const cel = innerWidth < 860, vazio = !demo && col && !caixa().length && !emps().length;
+  passos = [
+    ['', 'Conheça o Ônix', 'Um passeio rápido pelo que tem dentro do app. Leva menos de um minuto.'],
+    ['main .saldo', 'Quanto dinheiro você tem', 'O valor grande soma tudo. Na faixa, a parte clara está em caixa, a verde está emprestada e a vermelha está atrasada.'],
+    ['main [data-a=novoEmp]', 'Emprestou dinheiro?', 'Toque aqui. Você põe a pessoa, o valor e as parcelas, e o app calcula as datas.'],
+    ['main .acoes>.btn', 'Alguém te pagou?', 'Toque aqui e diga quanto recebeu. O app desconta da dívida e faz o recibo.'],
+    ['main .acoes [data-a=voz]', 'Fale e o app preenche', 'Diga “emprestei 500 reais para a Maria em 5 vezes”. Você confere antes de salvar.'],
+    ['#nav [data-v=clientes]', 'Seus clientes', 'Quanto cada um deve, quem paga em dia e quem está atrasado.'],
+    ['#nav [data-v=vencimentos]', 'Quem paga e quando', 'As próximas parcelas em ordem de data, com botão para lembrar a pessoa pelo WhatsApp.'],
+    cel ? ['#nav [data-v=mais]', 'O resto está em Mais', 'Relatório em PDF, caixa, simulador e anotações. Em Ajustes ficam o seu Pix, o PIN e o backup, e dá para ver este tour de novo.'] : ['#nav [data-v=ajustes]', 'Deixe do seu jeito', 'Aqui ficam o seu Pix, o PIN e o backup, e dá para ver este tour de novo.'],
+    ...(vazio ? [['', 'Comece pelo seu caixa', 'Diga quanto dinheiro você tem hoje para emprestar. Depois é só lançar o primeiro empréstimo.', 1]] : [])
+  ].filter(x => !x[0] || alvoDe(x[0]));
+  passeio.showModal(); pintaTour();
+}
+function pintaTour() {
+  const [, t, d, cx] = passos[passo], fim = passo === passos.length - 1;
+  passeio.innerHTML = `<div class="furo"></div><div class="tc" role="document"><h2 id="tour-t" tabindex="-1">${t}</h2><p>${d}</p><div class="tp"><span class="sm soft" aria-label="Passo ${passo + 1} de ${passos.length}">${passo + 1} de ${passos.length}</span>${cx ? '<button class="btn sec" data-a="tourFim">Depois</button><button class="btn" data-a="tourCaixa">Colocar valor</button>' : `<button class="btn sec" data-a="${passo ? 'tourVolta' : 'tourFim'}">${passo ? 'Voltar' : 'Pular'}</button><button class="btn" data-a="tourVai">${fim ? 'Entendi' : passo ? 'Próximo' : 'Começar'}</button>`}</div>${passo && !fim ? '<button class="tx" data-a="tourFim">Pular o tour</button>' : ''}</div>`;
+  const e = alvoDe(passos[passo][0]); if (e && main.contains(e)) innerHeight < 720 ? scrollBy(0, e.getBoundingClientRect().top - 14) : e.scrollIntoView({ block: 'center' }); poeTour(); $('#tour-t').focus({ preventScroll: true });
+}
+function poeTour() {
+  if (!passeio.open) return; const e = alvoDe(passos[passo][0]), f = passeio.querySelector('.furo'), c = passeio.querySelector('.tc'), W = innerWidth, H = innerHeight, w = c.offsetWidth, h = c.offsetHeight, lim = (v, a, b) => Math.max(a, Math.min(v, Math.max(a, b)));
+  if (!e) { f.style.cssText = `left:${W / 2}px;top:${H / 2}px;width:0;height:0`; c.style.left = (W - w) / 2 + 'px'; c.style.top = (H - h) / 2 + 'px'; return; }
+  const r = e.getBoundingClientRect(), g = 6, x = Math.max(3, r.left - g), y = Math.max(3, r.top - g), x2 = Math.min(W - 3, r.right + g), y2 = Math.min(H - 3, r.bottom + g); f.style.cssText = `left:${x}px;top:${y}px;width:${x2 - x}px;height:${y2 - y}px;border-radius:${(parseFloat(getComputedStyle(e).borderRadius) || 12) + 4}px`;
+  const lado = e.closest('#nav') && W >= 860; c.style.left = (lado ? x2 + 14 : lim(r.left + r.width / 2 - w / 2, 14, W - w - 14)) + 'px'; c.style.top = (lado ? lim(r.top + r.height / 2 - h / 2, 14, H - h - 14) : y2 + 14 + h <= H - 10 ? y2 + 14 : y - 14 - h >= 10 ? y - 14 - h : H - h - 10) + 'px';
+}
+const fechaTour = () => { if (passeio.open) { passeio.close(); scrollTo(0, 0); } };
+const talvezTour = (ms = 1100) => setTimeout(() => { if (!tourVisto && !local.le('onix-tour') && $('#pin').hidden && !document.hidden) abreTour(); }, ms);
+addEventListener('resize', poeTour); addEventListener('popstate', fechaTour);
+passeio.addEventListener('keydown', ev => { if (ev.key === 'ArrowRight' && !passos[passo][3]) acao.tourVai(); else if (ev.key === 'ArrowLeft' && passo) acao.tourVolta(); });
 const contaHtml = () => { const c = conta(); if (!c) return ''; const u = c.usuario(); return u ? `<section class="pn" style="margin-bottom:8px"><div class="row"><div><h2>${esc(u.nome || 'Sua conta')}</h2><p class="soft sm" style="overflow-wrap:anywhere">${esc(u.email)}</p><p class="sm" id="sinc">${esc(c.estado())}</p></div><span class="chips" style="margin:0"><button class="btn sec" data-a="sair">Sair</button><button class="btn per" data-a="apagaConta">Apagar conta</button></span></div></section>` : `<section class="pn" style="margin-bottom:8px"><div class="row"><div><h2>Entrar na conta</h2><p class="soft sm">Os mesmos dados no celular e no computador, guardados mesmo se você perder o aparelho.</p></div><button class="btn" data-a="entrar">Entrar ou criar conta</button></div></section>`; };
 const entraHtml = () => `${conta().google ? '<button type="button" class="btn" data-a="google">Continuar com o Google</button><p class="ou">ou com e-mail</p>' : ''}<input id="em" name="email" type="email" autocomplete="email" placeholder="E-mail" aria-label="E-mail" required><input id="se" name="senha" type="password" autocomplete="current-password" placeholder="Senha" aria-label="Senha" required minlength="8"><p class="err" role="alert"></p><button class="btn" data-m="entra">Entrar</button><button class="btn sec" data-m="cria">Criar conta</button><button type="button" class="lk" data-a="perdiSenha">Esqueci a senha</button><p class="nt">Ao entrar, você concorda com os <a href="termos.html">termos de uso</a> e a <a href="privacidade.html">política de privacidade</a>.</p>`;
 async function depoisDeEntrar() { // já logado: decide o que fazer com o que está neste aparelho
   const n = await conta().locais(); if (!n) return location.reload();
-  if (dlg.open) { clearTimeout(indo); indo = 0; dlg.close(); } $('#app').hidden = true; $('#pin').hidden = false; $('#pin').className = 'pronta';
+  fechaTour(); if (dlg.open) { clearTimeout(indo); indo = 0; dlg.close(); } $('#app').hidden = true; $('#pin').hidden = false; $('#pin').className = 'pronta';
   $('#pinbox').innerHTML = `<div class="bv"><p class="pt">Este aparelho já tem ${n === 1 ? '1 cadastro' : n + ' cadastros'}. Quer levar para a sua conta?</p><p class="err" role="alert"></p><button class="btn" data-a="levar">Levar para a conta</button><button class="btn sec" data-a="naoLevar">Entrar sem levar</button><p class="nt" style="margin-top:14px">Sem levar, eles continuam só neste aparelho e aparecem quando você sair da conta.</p></div>`;
 }
 const lembrete = () => {
@@ -216,6 +250,7 @@ function desenha() {
   const marca = { cliente: 'clientes', emprestimo: 'emprestimos' }[tela] || tela;
   document.querySelectorAll('#nav button').forEach(b => { const on = b.dataset.v === marca || (b.dataset.v === 'mais' && ['emprestimos', 'relatorio', 'caixa', 'simulador', 'notas', 'historico', 'ajustes'].includes(marca)); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); }); marcaNav();
   if (fid) { const n = document.getElementById(fid); n?.focus(); try { n?.setSelectionRange(pos, pos); } catch {} }
+  if (passeio.open) poeTour();
 }
 function pintaOlho() { const b = $('#olho'); b.setAttribute('aria-pressed', oculto); b.setAttribute('aria-label', oculto ? 'Mostrar valores' : 'Esconder valores'); b.querySelector('path').setAttribute('d', 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 15a3 3 0 100-6 3 3 0 000 6' + (oculto ? 'M4 4l16 16' : '')); }
 function pintaAviso() {
@@ -271,7 +306,7 @@ let indo = 0;
 function abre(html, info = null) { clearTimeout(indo); indo = 0; dlg.classList.remove('sai'); dlg.innerHTML = html; janela = info; if (!dlg.open) dlg.showModal(); const c = dlg.querySelector('[data-calc]'); if (c) recalcula(c); dlg.scrollTop = 0; }
 const fecha = ja => { if (!dlg.open || indo) return; if (ja === true || calmo()) return dlg.close(); dlg.classList.add('sai'); indo = setTimeout(() => { indo = 0; dlg.classList.remove('sai'); dlg.close(); }, 170); };
 dlg.addEventListener('cancel', ev => { ev.preventDefault(); fecha(); });
-dlg.addEventListener('close', () => { calaVoz(); janela = null; dlg.innerHTML = ''; });
+dlg.addEventListener('close', () => { calaVoz(); talvezTour(350); janela = null; dlg.innerHTML = ''; });
 const pes = (t) => `<p class="err" role="alert"></p><div class="row"><button type="button" class="btn sec" data-a="fecha">Cancelar</button><button class="btn">${t}</button></div>`;
 const opts = (l, v) => l.map(([k, t]) => `<option value="${esc(k)}"${k === v ? ' selected' : ''}>${esc(t)}</option>`).join('');
 const camposCalc = d => `<div class="g2"><label class="f">Valor emprestado<input id="k-valor" name="valor" inputmode="decimal" placeholder="0,00" required value="${esc(d.valor)}"></label><label class="f">Quanto vou receber<input id="k-rec" name="receber" inputmode="decimal" placeholder="O mesmo valor" value="${esc(d.receber)}"></label></div>
@@ -559,7 +594,7 @@ const hash = async (t, sal) => [...new Uint8Array(await crypto.subtle.digest('SH
 let erros = 0, espera = 0, saiu = 0;
 let pinv = '';
 function tranca(modo = 'pin') {
-  if (dlg.open) { clearTimeout(indo); indo = 0; dlg.close(); } $('#app').hidden = true; main.innerHTML = ''; $('#pin').hidden = false; $('#pin').className = 'pronta'; pinv = '';
+  fechaTour(); if (dlg.open) { clearTimeout(indo); indo = 0; dlg.close(); } $('#app').hidden = true; main.innerHTML = ''; $('#pin').hidden = false; $('#pin').className = 'pronta'; pinv = '';
   const box = $('#pinbox');
   if (modo === 'pin') {
     box.innerHTML = `<div id="tecpin"><p class="pt">${config.nome ? 'Oi, ' + esc(config.nome.split(' ')[0]) + '. Digite seu PIN' : 'Digite seu PIN'}</p><div class="bol" role="status" aria-label="Números digitados">${'<i></i>'.repeat(config.pin.n || 6)}</div><p class="err" role="alert"></p><div class="tecl">${['1', '2', '3', '4', '5', '6', '7', '8', '9', config.pin.n ? '' : 'OK', '0', '⌫'].map(k => k ? `<button data-a="pk" data-v="${k}" aria-label="${k === '⌫' ? 'Apagar' : k}">${k}</button>` : '<span></span>').join('')}</div><button class="lk" data-a="esqueci">Esqueci o PIN</button></div>`; return;
@@ -587,7 +622,7 @@ function boasVindas() {
 const erroConta = (e, onde) => { const t = conta().erro(e); const el = (dlg.open ? dlg : $('#pin')).querySelector('.err'); if (!t) return; el && !$('#pin').hidden || dlg.open ? el.textContent = t : toast(t); };
 const viraReal = async m => { await salvaConfig({ real: true, ...m }); demo = false; };
 function mostra() {
-  const p = $('#pin'); $('#app').hidden = false; desenha(); anima('aba');
+  const p = $('#pin'); $('#app').hidden = false; desenha(); anima('aba'); talvezTour();
   const fim = () => { p.hidden = true; p.className = ''; $('#pinbox').innerHTML = ''; }; if (calmo()) return fim(); p.className = 'pronta sai'; setTimeout(fim, 420);
 }
 document.addEventListener('visibilitychange', () => { if (document.hidden) saiu = Date.now(); else { if (config.pin && saiu && Date.now() - saiu > 120000) tranca(); else desenha(); } });
@@ -599,6 +634,7 @@ document.addEventListener('pointerdown', ev => { // onda que sai de onde o dedo 
   b.append(o); setTimeout(() => o.remove(), 520); if (window.onixBase) navigator.vibrate?.(6);
 }, { passive: true });
 const acao = {
+  tour: () => { ir('inicio'); setTimeout(abreTour, 450); }, tourVai: () => { if (++passo >= passos.length) return fechaTour(); pintaTour(); }, tourVolta: () => { passo--; pintaTour(); }, tourFim: fechaTour, tourCaixa: () => { fechaTour(); jan.caixa(); },
   voz: () => { jan.voz(); if (Fala) ouve(); }, ouvir: () => ouve(), frase: d => { calaVoz(); $('#vz-t').value = d.v; usaVoz(d.v); },
   ir: d => { fecha(); ir(d.v); }, cli: d => ir('cliente', d.v), emp: d => ir('emprestimo', d.v), fecha: () => fecha(),
   filtro: d => { filtro = d.v; document.querySelectorAll('[data-a=filtro]').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === filtro)); pintaLista(); },

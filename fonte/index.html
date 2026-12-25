@@ -125,8 +125,15 @@ input:not([type=file]):not([type=radio]),select,textarea{border-radius:12px;min-
 .marca svg{flex:none}@media(min-width:860px){.topo{padding:18px 12px 0 22px;gap:2px}#nav{padding-top:88px}#nav .novo{border-radius:14px}.fala{max-width:520px}}@media(max-width:350px){.atalhos button{font-size:12.5px}}
 @media(max-width:859.9px){#nav{inset:auto 10px calc(10px + env(safe-area-inset-bottom));padding:0 4px;border-radius:22px;box-shadow:0 12px 32px #00000052,inset 0 0 0 1px #ffffff14}#nav .novo svg{margin:-7px 0}#app{padding-bottom:calc(96px + env(safe-area-inset-bottom))}#toast{bottom:calc(88px + env(safe-area-inset-bottom))}#app::after{content:"";position:fixed;z-index:4;inset:auto 0 0;height:calc(84px + env(safe-area-inset-bottom));background:linear-gradient(transparent,var(--bg) 70%);pointer-events:none}}
 </style>
+<style>
+/* tour: escurece tudo e deixa um furo no que está sendo explicado */
+#tour{position:fixed;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;padding:0;border:0;border-radius:0;background:none;overflow:hidden;animation:none;box-shadow:none}#tour::backdrop{background:none;animation:none;backdrop-filter:none}
+.furo{position:absolute;box-shadow:0 0 0 2px #5cc791,0 0 0 200vmax #060607c7;pointer-events:none}.tc{position:absolute;width:min(350px,calc(100% - 28px));background:var(--sup);color:var(--ink);border-radius:20px;padding:18px 18px 14px;box-shadow:0 14px 44px #0007}.tc h2{font-size:20px;margin:0 0 6px;outline:0}.tc p{margin:0 0 16px;line-height:1.45}.tp{display:flex;align-items:center;gap:8px}.tp span{margin-right:auto;white-space:nowrap}.tp .btn{min-height:46px;padding:0 16px}.tx{display:block;min-height:44px;margin:4px auto -8px;font-size:14px;color:inherit;opacity:.75;text-decoration:underline;text-underline-offset:3px}
+@media(prefers-reduced-motion:no-preference){.tc{animation:tc .28s cubic-bezier(.2,.8,.3,1)}@keyframes tc{from{opacity:0;transform:translateY(8px)}}}
+</style>
 <div id="pin"><div class="cx"><svg class="gema" viewBox="0 0 28 28" aria-hidden="true"><g><path class="f" d="M8 2L2 10h12z" fill="#3a3a41"/><path class="f" d="M8 2h12l-6 8z" fill="#55555e"/><path class="f" d="M20 2l6 8H14z" fill="#2b2b31"/><path class="f" d="M2 10h12v16z" fill="#202025"/><path class="f" d="M26 10H14v16z" fill="#141417"/></g><path class="t" pathLength="1" d="M8 2h12l6 8-12 16L2 10z"/><path class="t" pathLength="1" d="M2 10h24M8 2l6 8 6-8M14 10v16"/></svg><h1 class="nome">Ônix</h1><div id="pinbox"></div></div></div>
 <dialog id="dlg" aria-label="Janela"></dialog>
+<dialog id="tour" aria-labelledby="tour-t"></dialog>
 <div id="toast" role="status" hidden></div>
 <script src="nucleo.js"></script>
 <script src="voz.js"></script>
