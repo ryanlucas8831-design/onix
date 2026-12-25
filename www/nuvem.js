@@ -7,8 +7,15 @@
   const abreFs = () => { try { return FB.initializeFirestore(app, { localCache: FB.persistentLocalCache({ tabManager: FB.persistentMultipleTabManager() }) }); } catch { return FB.initializeFirestore(app, {}); } };
   const pronto = carrega.then(() => {
     app = FB.initializeApp(cfg); auth = FB.initializeAuth(app, { persistence: [FB.indexedDBLocalPersistence, FB.browserLocalPersistence], popupRedirectResolver: B.nativo ? undefined : FB.browserPopupRedirectResolver }); auth.languageCode = 'pt-BR';
+    if (ia?.recaptcha) FB.initializeAppCheck(app, { provider: new FB.ReCaptchaEnterpriseProvider(ia.recaptcha), isTokenAutoRefreshEnabled: false });
     return new Promise(ok => { const para = FB.onAuthStateChanged(auth, u => { para(); usuario = u; ok(); }); });
   });
+  const ia = !B.nativo && window.ONIX_IA?.modelo ? window.ONIX_IA : null; let cerebro;
+  async function responde(p) { // recebe um texto ou a conversa e devolve { text }
+    cerebro ||= FB.getGenerativeModel(FB.getAI(app, { backend: new FB.GoogleAIBackend() }), { model: ia.modelo });
+    const contents = (typeof p === 'string' ? [{ role: 'user', content: p }] : p).map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] }));
+    try { const text = (await cerebro.generateContent({ contents })).response.text(); if (!text.trim()) throw { code: 'vazio' }; return { text }; } catch (e) { throw { code: e?.customErrorData?.status === 429 ? 'rate_limited' : e?.code || 'erro' }; }
+  }
   const base = () => { if (!fs) { fs = abreFs(); } return fs; };
   const cDocs = () => FB.collection(base(), 'usuarios', usuario.uid, 'docs'), cArq = () => FB.collection(base(), 'usuarios', usuario.uid, 'arquivos');
   const estavel = v => Array.isArray(v) ? '[' + v.map(estavel).join() + ']' : v && typeof v === 'object' ? '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + estavel(v[k])).join() + '}' : JSON.stringify(v);
@@ -87,5 +94,5 @@
   };
   B.garante = garante;
   B.url = i => { const u = urlLocal(i); if (!u && usuario) garante(i); return u; };
-  B.use = async n => { await pronto.catch(() => {}); if (!usuario) return usaLocal(n); return n === 'db' ? db : n === 'assets' ? assets : n === 'user' ? { id: async () => usuario.uid } : usaLocal(n); };
+  B.use = async n => { await pronto.catch(() => {}); if (!usuario) return usaLocal(n); return n === 'db' ? db : n === 'assets' ? assets : n === 'user' ? { id: async () => usuario.uid } : n === 'sample' ? (ia ? responde : null) : usaLocal(n); };
 })();
