@@ -89,13 +89,25 @@ function pintaLista_() {
   el.innerHTML = h || `<div class="vazio">${nada ? (tela === 'clientes' ? 'Nenhum cliente ainda. Cadastre a primeira pessoa para poder lançar um empréstimo.' : 'Nenhum empréstimo ainda.') : 'Nada encontrado com essa busca e esse filtro.'}${nada ? `<button class="btn" data-a="${tela === 'clientes' ? 'novoCli' : 'novoEmp'}">${tela === 'clientes' ? 'Cadastrar cliente' : 'Lançar empréstimo'}</button>` : ''}</div>`;
 }
 
+// A pedra do cartão: camadas de ônix polido. O veio do meio é o dinheiro de verdade, na proporção de cada parte.
+const onda = (x, y, k) => x + Math.sin(y / 30 + k) * 15 + Math.sin(y / 15 + k * 2.3) * 2;
+const linha = (x, k, de = 0, ate = 100) => { let d = ''; for (let y = de; y <= ate; y += 4) d += (d ? 'L' : 'M') + onda(x, y, k).toFixed(1) + ' ' + y; return d; };
+function pedra() {
+  const cs = [[0, .5, 0], [16, .16, 0], [27, .1, 1], [58, .34, 0], [66, .12, 1], [98, .2, 0], [124, .08, 1], [131, .42, 0], [160, .12, 0], [178, .1, 1], [214, .26, 0], [223, .1, 0], [262, .14, 1], [300, .08, 0]], c = (x, i) => { let d = ''; for (let a = 0; a <= 100; a += 2) { const t = a / 100 * Math.PI, R = 70 + x + Math.sin(t * 3 + i * .22) * 11 + Math.sin(t * 7 + i * .5) * 3; d += (d ? 'L' : 'M') + (430 - Math.sin(t) * R * 1.05).toFixed(1) + ' ' + (62 - Math.cos(t) * R * .92).toFixed(1); } return d; };
+  return `<svg class="pd" viewBox="0 0 400 220" preserveAspectRatio="xMaxYMin slice" aria-hidden="true"><defs><linearGradient id="pdl" x1="0" x2="1"><stop offset=".28" stop-color="#fff" stop-opacity="0"/><stop offset=".8" stop-color="#fff"/></linearGradient><mask id="pdm"><rect width="400" height="220" fill="url(#pdl)"/></mask></defs><g mask="url(#pdm)">${[...cs].reverse().map(([x, o, f], i) => `<path d="${c(x, cs.length - i)}" fill="${f ? '#232327' : '#0f0f12'}" stroke="#f4f3ef" stroke-opacity="${o}" stroke-width="${o > .3 ? 1.3 : .8}"/>`).join('')}</g></svg>`;
+}
+function veia(f) {
+  const t = f.reduce((a, x) => a + x[1], 0); if (!t) return '<div class="vei vaz" aria-hidden="true"></div>'; let x = 0; const W = 1000, ps = f.map(([cor, v, risco]) => { const p = { cor, risco, i: x, f: x += Math.max(.035, v / t) * W }; return p; }), k = W / x; ps.forEach(p => { p.i *= k; p.f *= k; });
+  return `<svg class="vei" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden="true">${ps.map((p, n) => { const de = n ? linha(p.i, n) : 'M-40 0L-40 100', ate = n < ps.length - 1 ? linha(p.f, n + 1) : 'M1040 0L1040 100', volta = ate.slice(1).split('L').reverse().join('L'); let l = ''; for (let q = 0, a = p.i + 24; a < p.f - 20 && q < 40; q++) { const m = (a - p.i) / (p.f - p.i); l += `<path d="${linha(a, n * (1 - m) + (n + 1) * m)}" fill="none" stroke="${p.risco}" stroke-opacity="${[1, .45, .7, .35, .6][q % 5]}" stroke-width="${[2, 1, 1, 5, 1][q % 5]}" vector-effect="non-scaling-stroke"/>`; a += [16, 62, 13, 88, 30, 120, 18, 74][q % 8]; } return `<path d="${de}L${volta}Z" fill="${p.cor}"/>${l}${n ? `<path d="${linha(p.i, n)}" fill="none" stroke="#0c0c0e" stroke-width="2.5" vector-effect="non-scaling-stroke"/>` : ''}`; }).join('')}</svg>`;
+}
+
 const telas = {
   inicio() {
     const r = N.resumo(emps(), caixa()), ab = abertas(), at = ab.filter(x => x.p.dias <= 7);
-    const faixa = [['#f4f3ef', r.caixa], ['#4fae7c', r.emprestado - r.principalAtraso], ['#e2675a', r.principalAtraso]].filter(f => f[1] > 0), h = new Date().getHours(), nm = (config.nome || '').trim().split(/\s+/)[0], sem = ab.filter(x => x.p.dias >= 0 && x.p.dias <= 7).reduce((a, x) => a + x.p.falta, 0);
+    const faixa = [['#f1efe7', r.caixa, '#d3cebf'], ['#4fae7c', r.emprestado - r.principalAtraso, '#7cc9a0'], ['#e2675a', r.principalAtraso, '#f09487']].filter(f => f[1] > 0), h = new Date().getHours(), nm = (config.nome || '').trim().split(/\s+/)[0], sem = ab.filter(x => x.p.dias >= 0 && x.p.dias <= 7).reduce((a, x) => a + x.p.falta, 0);
     return `<div class="oi"><h1>${h < 5 || h > 17 ? 'Boa noite' : h < 12 ? 'Bom dia' : 'Boa tarde'}${nm && !demo ? ', ' + esc(nm) : ''}</h1></div>
-    <div class="topo2"><div class="placa saldo"><p>Meu dinheiro</p><p class="vg" data-v="${r.total}">${real(r.total)}</p>
-    <div class="veio" aria-hidden="true">${faixa.map(f => `<i style="flex:${f[1]};background:${f[0]}"></i>`).join('')}</div>
+    <div class="topo2"><div class="placa saldo">${pedra()}<p>Meu dinheiro</p><p class="vg" data-v="${r.total}">${real(r.total)}</p>
+    ${veia(faixa)}
     <div class="sd"><span><i style="background:#f4f3ef"></i>Em caixa<b class="${r.caixa < 0 ? 'mau' : ''}">${real(r.caixa)}</b></span><span><i style="background:#4fae7c"></i>Emprestado<b>${real(r.emprestado)}</b></span></div></div>
     <div class="acoes"><button class="btn" data-a="pagar">Registrar pagamento</button>${[['novoEmp', 'M12 20V6M6 12l6-6 6 6M5 3h14', 'Emprestar'], ['novoCli', 'M10 11a4 4 0 100-8 4 4 0 000 8zM3 21c0-4 3-6 7-6 1.500 0 3 .3 4 1M18 14v7M14.500 17.500h7', 'Novo cliente'], ['voz', 'voz', 'Falar']].map(([a, i, t]) => `<button class="ac ${a === 'voz' ? 'vd' : ''}" data-a="${a}">${sv(i)}${t}</button>`).join('')}</div></div>
     <div class="nums q"><div><span class="soft sm">A receber</span><b>${real(r.receber)}</b></div><div><span class="soft sm">Em atraso</span><b class="${r.atraso ? 'mau' : ''}">${real(r.atraso)}</b></div><div><span class="soft sm">Vence em 7 dias</span><b>${real(sem)}</b></div><div><span class="soft sm">Recebido no mês</span><b class="ok">${real(r.mes)}</b></div></div>
