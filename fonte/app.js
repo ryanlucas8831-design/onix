@@ -92,15 +92,13 @@ function pintaLista_() {
 const telas = {
   inicio() {
     const r = N.resumo(emps(), caixa()), ab = abertas(), at = ab.filter(x => x.p.dias <= 7);
-    const emDia = r.emprestado - r.principalAtraso, faixa = [['#f4f3ef', 'Em caixa', r.caixa], ['#4fae7c', 'Emprestado, em dia', emDia], ['#e2675a', 'Emprestado, em atraso', r.principalAtraso]];
-    const anel = (k, f, l) => `<path d="M${440 - k * 27} -20C${392 - k * 24} 60 ${500 - k * 31} 118 ${424 - k * 25} 190S${470 - k * 22} 270 ${452 - k * 20} 330H700V-20Z" fill="${f}" stroke="#f4f3ef" stroke-opacity="${l}"/>`;
-    const veios = [[7, '#101013', .05], [6, '#141417', .1], [5.4, '#0e0e10', .34], [4.6, '#1b1b1f', .08], [3.5, '#121214', .16], [2.7, '#232328', .06], [2.2, '#0f0f11', .42], [1, '#1d1d21', .1], [0, '#29292f', .12], [-1.1, '#141416', .3], [-2, '#212126', .08], [-3.2, '#17171a', .2]].map(a => anel(...a)).join('');
-    return `<section class="pedra"><svg viewBox="0 0 640 300" preserveAspectRatio="xMaxYMid slice" aria-hidden="true">${veios}</svg><p class="lb">Meu dinheiro, em caixa e emprestado</p><p class="gr" data-v="${r.total}">${real(r.total)}</p>
-    <div class="veio" aria-hidden="true">${faixa.filter(f => f[2] > 0).map(f => `<i style="flex:${f[2]};background:${f[0]}"></i>`).join('')}</div>
-    <div class="leg">${faixa.map(f => `<span><i style="background:${f[0]}"></i>${f[1]}<b>${real(f[2])}</b></span>`).join('')}</div></section>
-    <div class="atalhos">${[['pagar', '', 'M12 4v14M6 12l6 6 6-6M5 21h14', 'Recebi'], ['novoEmp', '', 'M12 20V6M6 12l6-6 6 6M5 3h14', 'Emprestar'], ['novoCli', '', 'M10 11a4 4 0 100-8 4 4 0 000 8zM3 21c0-4 3-6 7-6 1.500 0 3 .3 4 1M18 14v7M14.500 17.500h7', 'Cliente'], ['ir', 'relatorio', ic.relatorio, 'Relatório']].map(([a, v, d, t]) => `<button data-a="${a}" data-v="${v}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>${t}</button>`).join('')}</div>
-    <button class="fala" data-a="voz"><span class="mc">${sv('voz')}</span><span><b>Falar para lançar</b><small>“A Maria pagou 100 reais no Pix”</small></span></button>
-    <div class="nums q"><div><span class="soft sm">Total emprestado</span><b>${real(r.emprestado)}</b></div><div><span class="soft sm">A receber</span><b>${real(r.receber)}</b></div><div><span class="soft sm">Recebido no mês</span><b class="ok">${real(r.mes)}</b></div><div><span class="soft sm">Em atraso</span><b class="${r.atraso ? 'mau' : ''}">${real(r.atraso)}</b></div></div>
+    const faixa = [['#f4f3ef', r.caixa], ['#4fae7c', r.emprestado - r.principalAtraso], ['#e2675a', r.principalAtraso]].filter(f => f[1] > 0), h = new Date().getHours(), nm = (config.nome || '').trim().split(/\s+/)[0], sem = ab.filter(x => x.p.dias >= 0 && x.p.dias <= 7).reduce((a, x) => a + x.p.falta, 0);
+    return `<div class="oi"><h1>${h < 5 || h > 17 ? 'Boa noite' : h < 12 ? 'Bom dia' : 'Boa tarde'}${nm && !demo ? ', ' + esc(nm) : ''}</h1></div>
+    <div class="topo2"><div class="placa saldo"><p>Meu dinheiro</p><p class="vg" data-v="${r.total}">${real(r.total)}</p>
+    <div class="veio" aria-hidden="true">${faixa.map(f => `<i style="flex:${f[1]};background:${f[0]}"></i>`).join('')}</div>
+    <div class="sd"><span><i style="background:#f4f3ef"></i>Em caixa<b class="${r.caixa < 0 ? 'mau' : ''}">${real(r.caixa)}</b></span><span><i style="background:#4fae7c"></i>Emprestado<b>${real(r.emprestado)}</b></span></div></div>
+    <div class="acoes"><button class="btn" data-a="pagar">Registrar pagamento</button>${[['novoEmp', 'M12 20V6M6 12l6-6 6 6M5 3h14', 'Emprestar'], ['novoCli', 'M10 11a4 4 0 100-8 4 4 0 000 8zM3 21c0-4 3-6 7-6 1.500 0 3 .3 4 1M18 14v7M14.500 17.500h7', 'Novo cliente'], ['voz', 'voz', 'Falar']].map(([a, i, t]) => `<button class="ac ${a === 'voz' ? 'vd' : ''}" data-a="${a}">${sv(i)}${t}</button>`).join('')}</div></div>
+    <div class="nums q"><div><span class="soft sm">A receber</span><b>${real(r.receber)}</b></div><div><span class="soft sm">Em atraso</span><b class="${r.atraso ? 'mau' : ''}">${real(r.atraso)}</b></div><div><span class="soft sm">Vence em 7 dias</span><b>${real(sem)}</b></div><div><span class="soft sm">Recebido no mês</span><b class="ok">${real(r.mes)}</b></div></div>
     ${lembrete()}<h2 class="tit">${at.length ? 'Precisa da sua atenção' : 'Nada vencendo nos próximos 7 dias'}</h2>${at.slice(0, 6).map(liParc).join('')}${at.length > 6 ? '<button class="volta" data-a="ir" data-v="vencimentos">Ver todos os vencimentos</button>' : ''}
     ${!emps().length ? `<div class="vazio">Comece colocando quanto você tem em caixa. Depois cadastre um cliente e lance o empréstimo.<button class="btn" data-a="novoCaixa">Colocar dinheiro no caixa</button></div>` : ''}${graficos()}`;
   },
@@ -220,7 +218,7 @@ function ir(t, v = null, daVolta = false) {
 const calmo = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
 function anima(dir) { main.classList.remove('vai', 'volta', 'aba'); void main.offsetWidth; main.classList.add(dir); if (tela === 'inicio') sobe(); }
 function sobe() { // o total sobe até o valor
-  const el = main.querySelector('.pedra .gr'), v = Number(el?.dataset.v); if (!el || oculto || calmo() || !(v > 0)) return; const t0 = performance.now(), fim = el.textContent;
+  const el = main.querySelector('.saldo .vg'), v = Number(el?.dataset.v); if (!el || oculto || calmo() || !(v > 0)) return; const t0 = performance.now(), fim = el.textContent;
   const passo = t => { if (!el.isConnected) return; const k = Math.min(1, (t - t0) / 700); el.textContent = k < 1 ? N.real(Math.round(v * (1 - (1 - k) ** 3))) : fim; if (k < 1) requestAnimationFrame(passo); }; requestAnimationFrame(passo);
 }
 function marcaNav() { const b = [...document.querySelectorAll('#nav [aria-current]')].find(x => x.offsetParent), i = $('#ind'); if (!b) return; i.style.transform = `translate(${b.offsetLeft}px,${b.offsetTop}px)`; i.style.width = b.offsetWidth + 'px'; i.style.height = b.offsetHeight + 'px'; }
