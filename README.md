@@ -23,3 +23,7 @@ O login só aparece depois de preencher `www/firebase-config.js`. A biblioteca `
 ## Assinatura do APK
 
 O segredo `ONIX_CHAVE` (Settings, Secrets and variables, Actions) protege a chave que assina o app. Na primeira montagem a chave é criada e guardada aqui criptografada. Não troque nem apague o segredo: sem ele, as próximas versões não instalam por cima da atual.
+
+## Falar para lançar
+
+`fonte/voz.js` entende frases como "emprestei 500 reais para a Maria em 5 vezes", no próprio aparelho e sem IA. As frases aceitas estão em `fonte/teste-voz.js`. Nada é salvo sem a pessoa conferir.

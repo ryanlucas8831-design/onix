@@ -16,6 +16,7 @@
     const contents = (typeof p === 'string' ? [{ role: 'user', content: p }] : p).map(m => ({ role: m.role === 'assistant' ? 'model' : 'user', parts: [{ text: m.content }] }));
     try { const text = (await cerebro.generateContent({ contents })).response.text(); if (!text.trim()) throw { code: 'vazio' }; return { text }; } catch (e) { throw { code: e?.customErrorData?.status === 429 ? 'rate_limited' : e?.code || 'erro' }; }
   }
+  responde.geral = true; // o plano grátis do Gemini não pode receber dado pessoal: só dúvidas gerais
   const base = () => { if (!fs) { fs = abreFs(); } return fs; };
   const cDocs = () => FB.collection(base(), 'usuarios', usuario.uid, 'docs'), cArq = () => FB.collection(base(), 'usuarios', usuario.uid, 'arquivos');
   const estavel = v => Array.isArray(v) ? '[' + v.map(estavel).join() + ']' : v && typeof v === 'object' ? '{' + Object.keys(v).sort().map(k => JSON.stringify(k) + ':' + estavel(v[k])).join() + '}' : JSON.stringify(v);

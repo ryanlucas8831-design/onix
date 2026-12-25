@@ -1,7 +1,7 @@
 {
   "name": "onix",
   "private": true,
-  "version": "2.1.0",
+  "version": "2.2.0",
   "description": "Ônix, controle de empréstimos: app instalável e APK Android.",
   "scripts": {
     "montar": "python3 montar.py",

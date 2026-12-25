@@ -11,6 +11,6 @@ h = re.sub(r'env\((safe-area-inset-\w+)\)', r'var(--\1, env(\1, 0px))', h)  # á
 if re.search(r'^window\.ONIX_IA = \{', (r/'www/firebase-config.js').read_text(), re.M):  # a IA e o reCAPTCHA só entram na lista de endereços se estiverem ligados
     for x, y in (('script-src', 'https://www.google.com/recaptcha/ https://www.gstatic.com/recaptcha/'), ('connect-src', 'https://firebasevertexai.googleapis.com https://content-firebaseappcheck.googleapis.com https://www.google.com/recaptcha/'), ('frame-src', 'https://www.google.com/recaptcha/')): h, n = re.subn(x + ' ', f'{x} {y} ', h, count=1); assert n == 1
 (r/'www/index.html').write_text(h)
-for f in ('app.js', 'nucleo.js'): (r/'www'/f).write_text((r/'fonte'/f).read_text())
-v = hashlib.sha256(b''.join((r/'www'/f).read_bytes() for f in ('index.html', 'app.js', 'nucleo.js', 'base.js', 'nuvem.js', 'firebase-config.js', 'privacidade.html', 'termos.html', 'libs/firebase.js'))).hexdigest()[:10]
+for f in ('app.js', 'nucleo.js', 'voz.js'): (r/'www'/f).write_text((r/'fonte'/f).read_text())
+v = hashlib.sha256(b''.join((r/'www'/f).read_bytes() for f in ('index.html', 'app.js', 'nucleo.js', 'voz.js', 'base.js', 'nuvem.js', 'firebase-config.js', 'privacidade.html', 'termos.html', 'libs/firebase.js'))).hexdigest()[:10]
 s = (r/'www/sw.js').read_text(); (r/'www/sw.js').write_text(re.sub(r"const V = '[^']*'", f"const V = 'onix-{v}'", s)); print('versão', v)
