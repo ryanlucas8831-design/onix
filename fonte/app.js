@@ -108,8 +108,8 @@ const telas = {
     return `<div class="oi"><h1>${h < 5 || h > 17 ? 'Boa noite' : h < 12 ? 'Bom dia' : 'Boa tarde'}${nm && !demo ? ', ' + esc(nm) : ''}</h1></div>
     <div class="topo2"><div class="placa saldo">${pedra()}<p>Meu dinheiro</p><p class="vg" data-v="${r.total}">${real(r.total)}</p>
     ${veia(faixa)}
-    <div class="sd"><span><i style="background:#f4f3ef"></i>Em caixa<b class="${r.caixa < 0 ? 'mau' : ''}">${real(r.caixa)}</b></span><span><i style="background:#4fae7c"></i>Emprestado<b>${real(r.emprestado)}</b></span></div></div>
-    <div class="acoes"><button class="btn" data-a="pagar">Registrar pagamento</button>${[['novoEmp', 'M12 20V6M6 12l6-6 6 6M5 3h14', 'Emprestar'], ['novoCli', 'M10 11a4 4 0 100-8 4 4 0 000 8zM3 21c0-4 3-6 7-6 1.500 0 3 .3 4 1M18 14v7M14.500 17.500h7', 'Novo cliente'], ['voz', 'voz', 'Falar']].map(([a, i, t]) => `<button class="ac ${a === 'voz' ? 'vd' : ''}" data-a="${a}">${sv(i)}${t}</button>`).join('')}</div></div>
+    <div class="sd"><span><i style="background:#f4f3ef"></i>Em caixa<b class="${r.caixa < 0 ? 'mau' : ''}">${real(r.caixa)}</b></span><span><i style="background:#4fae7c"></i>${r.principalAtraso ? 'Emprestado, em dia' : 'Emprestado'}<b>${real(r.emprestado - r.principalAtraso)}</b></span>${r.principalAtraso ? `<span class="tr"><i style="background:#e2675a"></i>Emprestado, em atraso<b>${real(r.principalAtraso)}</b></span>` : ''}</div></div>
+    <div class="acoes"><button class="btn" data-a="pagar">Recebi um pagamento</button>${[['novoEmp', 'M12 20V6M6 12l6-6 6 6M5 3h14', 'Emprestar'], ['novoCli', 'M10 11a4 4 0 100-8 4 4 0 000 8zM3 21c0-4 3-6 7-6 1.500 0 3 .3 4 1M18 14v7M14.500 17.500h7', 'Novo cliente'], ['voz', 'voz', 'Falar']].map(([a, i, t]) => `<button class="ac ${a === 'voz' ? 'vd' : ''}" data-a="${a}">${sv(i)}${t}</button>`).join('')}</div></div>
     <div class="nums q"><div><span class="soft sm">A receber</span><b>${real(r.receber)}</b></div><div><span class="soft sm">Em atraso</span><b class="${r.atraso ? 'mau' : ''}">${real(r.atraso)}</b></div><div><span class="soft sm">Vence em 7 dias</span><b>${real(sem)}</b></div><div><span class="soft sm">Recebido no mês</span><b class="ok">${real(r.mes)}</b></div></div>
     ${lembrete()}<h2 class="tit">${at.length ? 'Precisa da sua atenção' : 'Nada vencendo nos próximos 7 dias'}</h2>${at.slice(0, 6).map(liParc).join('')}${at.length > 6 ? '<button class="volta" data-a="ir" data-v="vencimentos">Ver todos os vencimentos</button>' : ''}
     ${!emps().length ? `<div class="vazio">Comece colocando quanto você tem em caixa. Depois cadastre um cliente e lance o empréstimo.<button class="btn" data-a="novoCaixa">Colocar dinheiro no caixa</button></div>` : ''}${graficos()}`;
@@ -212,6 +212,7 @@ function desenha() {
   const f = document.activeElement, fid = main.contains(f) && f.id, pos = fid && f.selectionStart;
   if (fid && fid !== 'busca' && /INPUT|SELECT/.test(f.tagName)) return pintaAviso(); // não mexe no que está sendo digitado
   pintando = true; try { main.innerHTML = telas[tela](); } finally { pintando = false; } pintaLista(); pintaAviso(); if (tela === 'simulador') recalcula($('#fsim'));
+  $('#falar').hidden = tela === 'inicio';
   const marca = { cliente: 'clientes', emprestimo: 'emprestimos' }[tela] || tela;
   document.querySelectorAll('#nav button').forEach(b => { const on = b.dataset.v === marca || (b.dataset.v === 'mais' && ['emprestimos', 'relatorio', 'caixa', 'simulador', 'notas', 'historico', 'ajustes'].includes(marca)); on ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'); }); marcaNav();
   if (fid) { const n = document.getElementById(fid); n?.focus(); try { n?.setSelectionRange(pos, pos); } catch {} }
