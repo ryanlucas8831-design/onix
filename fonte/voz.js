@@ -82,7 +82,18 @@ const Voz = (() => {
 
     // anotação
     let m = /^(?:por favor,? )?(?:anota(?:r|cao)?|anote|nota|lembrete|lembrar|me lembr[ae]|lembra)\b(?: (?:ai|que|de|para|pra))*[:,]? ?/.exec(t);
-    if (m) { const tx = o.slice(m.index + m[0].length).trim(); x.tipo = 'nota'; const v = new RegExp(`r\\$ ?${NUM}|\\b${NUM} ?reais`).exec(t); x.titulo = tx ? tx[0].toUpperCase() + tx.slice(1, 80) : ''; x.texto = tx.length > 80 ? tx : ''; x.numero = v ? (v[1] || v[2]) : ''; if (!tx) x.avisos.push('Faltou o texto da anotação.'); return x; }
+    if (m) { const tx = o.slice(m.index + m[0].length).trim(); x.tipo = 'nota'; const v = new RegExp(`r\\$ ?${NUM}|\\b${NUM} ?reais`).exec(t); x.titulo = tx ? tx[0].toUpperCase() + tx.slice(1, 80) : ''; x.texto = tx.length > 80 ? tx : ''; { const l = citado(limpa(tx), clientes); if (l.length === 1) x.cliente = l[0].id; } x.numero = v ? (v[1] || v[2]) : ''; if (!tx) x.avisos.push('Faltou o texto da anotação.'); return x; }
+
+    // cobrança e relatórios
+    if (/\b(?:cobrar|cobranca|cobrancas|cobro)\b/.test(t) && !/\brelatorio\b/.test(t)) { x.tipo = 'cobrar'; quem(''); return x; }
+    const an = /\banotacoes\b|\b(?:o que|tudo que|quais?)\b.*\banot(?:ei|ado|ada)/.test(t);
+    if (an || /\b(?:relatorio|extrato|balanco)\b/.test(t)) {
+      x.tipo = 'relatorio'; const M = new RegExp(`\\b(${MES.join('|')})\\b(?: (?:de |do ano de )?(\\d{4}))?`).exec(t), A = +hoje.slice(0, 4), h = hoje.slice(0, 7); let sem = t;
+      if (/\bmes passado\b|\bultimo mes\b/.test(t)) x.mes = N.somaMeses(hoje.slice(0, 8) + '01', -1).slice(0, 7); else if (/\b(?:este|esse|deste|desse|neste|nesse|do) mes\b|\bmes atual\b/.test(t)) x.mes = h; else if (M) { const mm = p2(MES.indexOf(M[1]) + 1); x.mes = M[2] ? `${M[2]}-${mm}` : `${A}-${mm}` > h ? `${A - 1}-${mm}` : `${A}-${mm}`; sem = t.slice(0, M.index) + '#'.repeat(M[0].length) + t.slice(M.index + M[0].length); }
+      quem(''); x.sobre = an ? 'notas' : /atras|devendo|vencid|nao pag/.test(t) ? 'atraso' : 'mov';
+      if (!x.nome && !x.varios) for (const k of sem.matchAll(/\b(?:do|da|de|sobre o|sobre a|sobre)\b/g)) { const n = nomeEm(o.slice(0, k.index) + sem.slice(k.index).replace(/#/g, '0'), k.index + k[0].length); if (n && !/^(?:tudo|geral|completo|minhas?|meus?|emprestimos?|pagamentos?|clientes?|parcelas?|anotac|juros|ano|app|onix|#)/.test(limpa(n))) { x.avisos.push(`Não achei "${n}" nos seus clientes. Escolha na lista.`); break; } }
+      return x;
+    }
 
     // perguntas
     if (/\?\s*$/.test(t) || /^(?:e )?(?:me (?:diz|fala|mostra) )?(?:quem|quanto|quantos|quantas|qual|quais|o que|quando|como|tem alguem|por que)\b/.test(t)) {

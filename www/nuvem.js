@@ -64,16 +64,17 @@
     vindo.set(i, p); return p;
   }
 
-  const locais = async () => (await tudo('docs')).filter(([i, d]) => i !== 'config' && d.k !== 'log');
+  const imgs = d => [...(d.anexos || []), ...(d.pagamentos || []).flatMap(p => p.anexos || []), ...(d.k === 'lixo' && d.doc ? imgs(d.doc) : [])];
+  const locais = async () => (await tudo('docs')).filter(([i, d]) => i !== 'config' && d.k !== 'log' && d.k !== 'lixo');
   async function leva() { // manda o que está no aparelho; nunca escreve por cima do que já existe na conta
     const tem = new Set((await FB.getDocsFromServer(cDocs())).docs.map(d => d.id)), l = (await tudo('docs')).filter(([i]) => !tem.has(i)); let ficou = 0;
-    const usados = new Set(l.flatMap(([, d]) => [...(d.anexos || []), ...(d.pagamentos || []).flatMap(p => p.anexos || [])]).map(a => a.id));
+    const usados = new Set(l.flatMap(([, d]) => imgs(d)).map(a => a.id));
     for (const [i, b] of await tudo('arquivos')) if (usados.has(i)) try { await sobe(i, await encolhe(b)); } catch (e) { if (e?.code === 'too_large') ficou++; else throw e; }
     for (let k = 0; k < l.length; k += 100) { const w = FB.writeBatch(base()); for (const [i, d] of l.slice(k, k + 100)) w.set(FB.doc(cDocs(), i), JSON.parse(JSON.stringify(d))); await w.commit(); }
     await faz('docs', 'readwrite', s => s.clear()); return ficou;
   }
   async function limpaCache() { // ao sair, tira deste aparelho o que é da conta
-    const meus = new Set((await tudo('docs')).flatMap(([, d]) => [...(d.anexos || []), ...(d.pagamentos || []).flatMap(p => p.anexos || [])]).map(a => a.id));
+    const meus = new Set((await tudo('docs')).flatMap(([, d]) => imgs(d)).map(a => a.id));
     for (const [i] of await tudo('arquivos')) if (!meus.has(i)) await faz('arquivos', 'readwrite', s => s.delete(i));
     if (fs) { await FB.terminate(fs); await FB.clearIndexedDbPersistence(fs).catch(() => {}); } await B.avisos?.desliga?.().catch(() => {});
   }

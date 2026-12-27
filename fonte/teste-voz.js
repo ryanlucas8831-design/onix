@@ -51,10 +51,26 @@ t('quanto falta receber', { tipo: 'pergunta', sobre: 'receber' });
 t('quem paga melhor?', { tipo: 'pergunta', sobre: 'melhor' });
 t('o que vence hoje', { tipo: 'pergunta', sobre: 'vence', prazo: 0 });
 t('emprestei 500 reais para Maria e 300 reais para o João', { valor: 50000, cliente: 'c1', avisos: ['Ouvi mais de um valor. Confira, e lance um de cada vez.', 'Não ouvi as parcelas. Coloquei 1.'] });
+const R = 'relatorio';
+t('Relatório da Maria', { tipo: R, sobre: 'mov', cliente: 'c1', mes: null, avisos: [] });
+t('me faz um relatório da Maria em dezembro', { tipo: R, sobre: 'mov', cliente: 'c1', mes: '2026-12', avisos: [] });
+t('relatório de janeiro', { tipo: R, sobre: 'mov', cliente: null, mes: '2026-01', avisos: [] });
+t('relatório de março de 2025', { tipo: R, mes: '2025-03', avisos: [] });
+t('quero o relatório do mês passado', { tipo: R, mes: '2026-11', avisos: [] });
+t('relatório deste mês', { tipo: R, mes: '2026-12', avisos: [] });
+t('relatório de quem está atrasado', { tipo: R, sobre: 'atraso', cliente: null, avisos: [] });
+t('relatório das minhas anotações', { tipo: R, sobre: 'notas', cliente: null, avisos: [] });
+t('o que eu anotei sobre o João?', { tipo: R, sobre: 'notas', cliente: 'c2' });
+t('relatório do Zeca', { tipo: R, sobre: 'mov', cliente: null, avisos: ['Não achei "Zeca" nos seus clientes. Escolha na lista.'] });
+t('relatório geral', { tipo: R, sobre: 'mov', avisos: [] });
+t('relatório do Pedro', { tipo: R, varios: ['c4', 'c5'] });
+t('quem eu preciso cobrar hoje?', { tipo: 'cobrar' });
+t('cobrar a Maria', { tipo: 'cobrar', cliente: 'c1' });
+t('Anotar: ligar para o João na sexta', { tipo: 'nota', cliente: 'c2' });
 t('bom dia tudo bem', { tipo: null });
 t('', { tipo: null });
 // frases embaralhadas não podem travar nem inventar valor inválido
-const W = 'emprestei pagou recebi a o Maria João para de do em e mil cem dois dia 10 31 99/99 R$ 1.500,50 5x vezes parcelas reais % amanhã sexta feira telefone 11988887777 cadastrar anotar quanto ? , . quitou caixa tirei um uma'.split(' ');
+const W = 'emprestei pagou recebi a o Maria João para de do em e mil cem dois dia 10 31 99/99 R$ 1.500,50 5x vezes parcelas reais % amanhã sexta feira telefone 11988887777 cadastrar anotar relatório dezembro cobrar anotei quanto ? , . quitou caixa tirei um uma'.split(' ');
 let z = 7; const rnd = n => (z = z * 16807 % 2147483647) % n;
 for (let i = 0; i < 20000; i++) { const f = Array.from({ length: 1 + rnd(14) }, () => W[rnd(W.length)]).join(' '), x = V.entende(f, { clientes, hoje }); for (const k of ['valor', 'receber']) a(x[k] === undefined || Number.isSafeInteger(x[k]) && x[k] >= 0, f + ' ' + k + x[k]); for (const k of ['data', 'primeiro']) a(x[k] === undefined || /^\d{4}-\d\d-\d\d$/.test(x[k]), f); }
 if (falhas) { console.log(falhas + ' falha(s)'); process.exit(1); } console.log('voz ok');
