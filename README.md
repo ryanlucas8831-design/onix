@@ -3,7 +3,7 @@
 Controle de empréstimos: clientes, parcelas, vencimentos, pagamentos, recibos e relatórios. Funciona como site instalável e como app Android.
 
 - **Abrir o app:** https://ryanlucas8831-design.github.io/onix/
-- **Baixar o APK:** aba [Releases](https://github.com/ryanlucas8831-design/onix/releases/latest)
+- **Baixar o APK:** aba [Releases](https://github.com/ryanlucas8831-design/onix/releases/latest), arquivo `Onix.apk`
 
 ## Onde ficam os dados
 
